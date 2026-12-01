@@ -249,6 +249,7 @@ struct SleepCard: View {
     let nights: [Night]
     @State private var showTable = false
     @State private var selectedLabel: String?
+    @AppStorage("sleepTimeline") private var timeline = false
 
     private var shown: [Night] { Array(nights.prefix(14)) }
     private var stagesPresent: [Stage] { Stage.allCases.filter { s in shown.contains { ($0.minutes[s] ?? 0) > 0 } } }
@@ -274,6 +275,13 @@ struct SleepCard: View {
                 }
                 .frame(minHeight: 260)
             } else {
+                Picker("View", selection: $timeline) {
+                    Text("Totals").tag(false); Text("Timeline").tag(true)
+                }
+                .pickerStyle(.segmented).fixedSize().labelsHidden()
+                if timeline {
+                    SleepTimeline(nights: shown, stages: stagesPresent)
+                } else {
                 Chart {
                     ForEach(shown) { n in
                         ForEach(n.segments) { seg in
@@ -298,6 +306,7 @@ struct SleepCard: View {
                 .frame(height: CGFloat(shown.count) * 28 + 50)
 
                 if let n = focus { NightBreakdown(night: n) }
+                }
             }
         }
     }
@@ -322,5 +331,79 @@ struct NightBreakdown: View {
             Text(night.source).font(.caption).foregroundStyle(.secondary)
         }
         .font(.callout)
+    }
+}
+
+// MARK: - Sleep timeline (hypnogram rows)
+
+/// One row per night on a shared clock axis (hours since 18:00 the evening before waking), each stage
+/// segment drawn at its real time. Hover a segment for its stage, time range and duration.
+struct SleepTimeline: View {
+    let nights: [Night]
+    let stages: [Stage]
+    @State private var hovered: (night: Night, seg: TimedStage)?
+
+    private var domain: ClosedRange<Double> {
+        let lo = nights.flatMap { n in n.timeline.map { n.hours($0.start) } }.min() ?? 3
+        let hi = nights.flatMap { n in n.timeline.map { n.hours($0.end) } }.max() ?? 15
+        return max(0, (lo - 0.5).rounded(.down))...min(24, (hi + 0.5).rounded(.up))
+    }
+
+    private func clock(_ h: Double) -> String { String(format: "%02d:00", (18 + Int(h)) % 24) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Chart {
+                ForEach(nights) { n in
+                    ForEach(n.timeline) { seg in
+                        BarMark(xStart: .value("Start", n.hours(seg.start)), xEnd: .value("End", n.hours(seg.end)),
+                                y: .value("Night", n.label), height: .fixed(20))
+                            .foregroundStyle(by: .value("Stage", seg.stage.label))
+                            .opacity(hovered == nil || hovered?.seg.id == seg.id ? 1 : 0.55)
+                    }
+                }
+            }
+            .chartForegroundStyleScale(domain: stages.map(\.label), range: stages.map(\.color))
+            .chartLegend(position: .top, alignment: .leading)
+            .chartXScale(domain: domain)
+            .chartXAxis {
+                AxisMarks(values: .stride(by: 1)) { v in
+                    AxisGridLine()
+                    AxisValueLabel { if let h = v.as(Double.self), Int(h) % 2 == 0 { Text(clock(h)) } }
+                }
+            }
+            .chartYAxis { AxisMarks { AxisValueLabel() } }
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            guard case .active(let p) = phase, let frame = proxy.plotFrame else { hovered = nil; return }
+                            let origin = geo[frame].origin
+                            guard let x: Double = proxy.value(atX: p.x - origin.x),
+                                  let label: String = proxy.value(atY: p.y - origin.y),
+                                  let night = nights.first(where: { $0.label == label }),
+                                  let seg = night.timeline.first(where: { night.hours($0.start) <= x && x < night.hours($0.end) })
+                            else { hovered = nil; return }
+                            hovered = (night, seg)
+                        }
+                }
+            }
+            .frame(height: CGFloat(nights.count) * 30 + 50)
+
+            Group {
+                if let h = hovered {
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 2).fill(h.seg.stage.color).frame(width: 10, height: 10)
+                        Text("\(h.seg.stage.label)\(h.seg.stage.isNonREM ? " (non-REM)" : "")").bold()
+                        Text("\(h.seg.start.formatted(date: .omitted, time: .shortened)) → \(h.seg.end.formatted(date: .omitted, time: .shortened)) · \(formatHM(h.seg.minutes))")
+                        Text("· night ending \(h.night.end.formatted(.dateTime.weekday(.abbreviated).day()))").foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Hover a segment for its stage and time. Rows run from evening to the next morning.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+        }
     }
 }

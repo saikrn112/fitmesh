@@ -87,6 +87,15 @@ struct Segment: Identifiable {
     let toHours: Double
 }
 
+/// One stage segment at its real clock time (for the timeline view).
+struct TimedStage: Identifiable {
+    let id = UUID()
+    let stage: Stage
+    let start: Date
+    let end: Date
+    var minutes: Double { end.timeIntervalSince(start) / 60 }
+}
+
 struct Night: Identifiable {
     let id: String
     let start: Date
@@ -94,6 +103,11 @@ struct Night: Identifiable {
     let source: String
     let minutes: [Stage: Double]
     let segments: [Segment]
+    let timeline: [TimedStage]
+
+    /// 18:00 on the evening before the wake-up day; timeline x values are hours since this.
+    var anchor: Date { Calendar.current.date(byAdding: .hour, value: -6, to: Calendar.current.startOfDay(for: end))! }
+    func hours(_ d: Date) -> Double { d.timeIntervalSince(anchor) / 3600 }
 
     var asleepMinutes: Double { (minutes[.deep] ?? 0) + (minutes[.light] ?? 0) + (minutes[.rem] ?? 0) + (minutes[.other] ?? 0) }
     var inBedMinutes: Double { end.timeIntervalSince(start) / 60 }
@@ -104,16 +118,20 @@ struct Night: Identifiable {
         self.id = id; self.start = start; self.end = end
         source = f["source"] as? String ?? "?"
         var totals: [Stage: Double] = [:]
+        var timed: [TimedStage] = []
         let stages = f["stages"] as? [Any] ?? []
         if stages.isEmpty {
             totals[.other] = end.timeIntervalSince(start) / 60
+            timed = [TimedStage(stage: .other, start: start, end: end)]
         }
         for case let s as Fields in stages {
-            guard let a = ISO.date(s["start"]), let b = ISO.date(s["end"]) else { continue }
+            guard let a = ISO.date(s["start"]), let b = ISO.date(s["end"]), b > a else { continue }
             let stage = Stage.from(name: s["stage"] as? String, type: s["type"] as? Int)
             totals[stage, default: 0] += b.timeIntervalSince(a) / 60
+            timed.append(TimedStage(stage: stage, start: a, end: b))
         }
         minutes = totals
+        timeline = timed.sorted { $0.start < $1.start }
         var acc = 0.0
         segments = Stage.allCases.compactMap { stage in
             guard let m = totals[stage], m > 0 else { return nil }
