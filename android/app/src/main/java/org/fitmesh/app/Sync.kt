@@ -21,8 +21,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.time.Period
 import java.time.ZoneId
 
 internal const val TAG = "FitMesh"
@@ -67,7 +71,12 @@ internal class SyncError(val code: String) : Exception(code)
 internal val RETRYABLE = setOf("NETWORK_TIMEOUT", "NETWORK_UNAVAILABLE", "UPLOAD_FAILED")
 
 internal object Sync {
-    private const val RUN_TIMEOUT_MS = 120_000L
+    private const val RUN_TIMEOUT_MS = 300_000L
+    /** History backfill: walk back this far, one chunk at a time, after the recent rescan. */
+    private const val BACKFILL_DAYS = 730L
+    private const val BACKFILL_CHUNK_DAYS = 120L
+    private const val BACKFILL_BUDGET_MANUAL_MS = 150_000L
+    private const val BACKFILL_BUDGET_PERIODIC_MS = 60_000L
     private const val STATUS_TIMEOUT_MS = 15_000L
     private const val DAYS = 7L
 
@@ -190,16 +199,7 @@ internal object Sync {
         }
         for (record in sleep) {
             if (!prefs.getBoolean("allowed", false)) { Log.i(TAG, "sync stopped: consent withdrawn"); return null }
-            val key = MessageDigest.getInstance("SHA-256")
-                .digest((record.metadata.dataOrigin.packageName + ":" + record.metadata.id).toByteArray())
-                .joinToString("") { "%02x".format(it) }
-            device.collection("sleep").document(key).set(mapOf(
-                "start" to record.startTime.toString(),
-                "end" to record.endTime.toString(),
-                "source" to record.metadata.dataOrigin.packageName,
-                "stages" to record.stages.map { mapOf("start" to it.startTime.toString(), "end" to it.endTime.toString(), "type" to it.stage, "stage" to stageName(it.stage)) },
-                "fetchedAt" to FieldValue.serverTimestamp(),
-            )).await()
+            writeSleep(device, record).await()
         }
 
         val done = mutableMapOf<String, Any>(
@@ -215,6 +215,80 @@ internal object Sync {
         status.set(done, SetOptions.merge()).await()
         // Counts only; never log health values.
         Log.i(TAG, "sync ok trigger=$trigger stepsDocs=${steps.size} sleepDocs=${sleep.size} partial=$missing")
+
+        // History backfill, after the recent data is safely up. Never fails the sync: an interrupted
+        // chunk is simply retried next run (the checkpoint only advances after its writes land).
+        val budget = if (manual) BACKFILL_BUDGET_MANUAL_MS else BACKFILL_BUDGET_PERIODIC_MS
+        val started = System.currentTimeMillis()
+        try {
+            while (System.currentTimeMillis() - started < budget && prefs.getBoolean("allowed", false)) {
+                if (!backfillChunk(ctx, client, device, zone, today, doSteps, doSleep, history = HISTORY in granted)) break
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Log.w(TAG, "backfill paused type=${e.javaClass.simpleName}") }
         return if (missing) "PERMISSION_MISSING" else null
+    }
+
+    private fun writeSleep(device: DocumentReference, record: SleepSessionRecord): Task<Void> {
+        val key = MessageDigest.getInstance("SHA-256")
+            .digest((record.metadata.dataOrigin.packageName + ":" + record.metadata.id).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return device.collection("sleep").document(key).set(mapOf(
+            "start" to record.startTime.toString(),
+            "end" to record.endTime.toString(),
+            "source" to record.metadata.dataOrigin.packageName,
+            "stages" to record.stages.map { mapOf("start" to it.startTime.toString(), "end" to it.endTime.toString(), "type" to it.stage, "stage" to stageName(it.stage)) },
+            "fetchedAt" to FieldValue.serverTimestamp(),
+        ))
+    }
+
+    /**
+     * Uploads the next older chunk of history (up to [BACKFILL_CHUNK_DAYS], back to [BACKFILL_DAYS],
+     * or 30 days without READ_HEALTH_DATA_HISTORY). Returns false when there is nothing left.
+     * Checkpoint "backfillOldest" (local only) is the oldest day already covered.
+     */
+    private suspend fun backfillChunk(
+        ctx: Context, client: HealthConnectClient, device: DocumentReference, zone: ZoneId, today: LocalDate,
+        doSteps: Boolean, doSleep: Boolean, history: Boolean,
+    ): Boolean {
+        val prefs = consent(ctx)
+        val limit = today.minusDays(if (history) BACKFILL_DAYS else 29)
+        val oldestDone = prefs.getString("backfillOldest", null)?.let(LocalDate::parse) ?: today.minusDays(DAYS)
+        if (!oldestDone.isAfter(limit)) return false
+        val chunkEnd = oldestDone // exclusive
+        val chunkStart = maxOf(limit, oldestDone.minusDays(BACKFILL_CHUNK_DAYS))
+        val writes = mutableListOf<Task<Void>>()
+        var stepsN = 0
+        var sleepN = 0
+        if (doSteps) {
+            val groups = hc {
+                client.aggregateGroupByPeriod(AggregateGroupByPeriodRequest(
+                    metrics = setOf(StepsRecord.COUNT_TOTAL),
+                    timeRangeFilter = TimeRangeFilter.between(chunkStart.atStartOfDay(), chunkEnd.atStartOfDay()),
+                    timeRangeSlicer = Period.ofDays(1)))
+            }
+            for (g in groups) {
+                val count = g.result[StepsRecord.COUNT_TOTAL] ?: continue // missing is not zero
+                val date = g.startTime.toLocalDate()
+                writes += device.collection("steps").document(date.toString()).set(mapOf(
+                    "date" to date.toString(), "zone" to zone.id, "count" to count, "fetchedAt" to FieldValue.serverTimestamp()))
+                stepsN++
+            }
+        }
+        if (doSleep) {
+            val range = TimeRangeFilter.between(chunkStart.atStartOfDay(zone).toInstant(), chunkEnd.atStartOfDay(zone).toInstant())
+            var page: String? = null
+            do {
+                val response = hc { client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, timeRangeFilter = range, pageToken = page)) }
+                response.records.forEach { writes += writeSleep(device, it); sleepN++ }
+                page = response.pageToken
+            } while (page != null)
+        }
+        if (!prefs.getBoolean("allowed", false)) return false
+        Tasks.whenAll(writes).await()
+        prefs.edit().putString("backfillOldest", chunkStart.toString()).apply()
+        // Chunk boundaries and counts only; never values.
+        Log.i(TAG, "backfill chunk from=$chunkStart to=$chunkEnd stepsDocs=$stepsN sleepDocs=$sleepN")
+        return chunkStart.isAfter(limit)
     }
 }

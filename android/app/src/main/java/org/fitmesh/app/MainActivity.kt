@@ -122,7 +122,8 @@ class MainActivity : ComponentActivity() {
             .setMessage(R.string.stop_confirm_body)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.stop_confirm_yes) { _, _ ->
-                consent(this).edit().putBoolean("allowed", false).commit()
+                // A restart signs in as a new identity, so its history must be backfilled again.
+                consent(this).edit().putBoolean("allowed", false).remove("backfillOldest").remove("lastSuccessMillis").commit()
                 WorkManager.getInstance(this).cancelAllWorkByTag("fitmesh")
                 FirebaseAuth.getInstance().signOut()
                 Log.i(TAG, "sharing stopped by user")
