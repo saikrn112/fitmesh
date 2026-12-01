@@ -10,6 +10,8 @@
 #   mac/config.json                    Mac dashboard sign-in config
 #   ~/.android/debug.keystore          Android signing key. Losing it forces an uninstall on the
 #                                      phone, which means a new device identity.
+#   android/fitmesh-release.jks + keystore.properties   RELEASE signing key + password (Play app
+#                                      signing key). Losing it means no more updates to installed phones.
 #   ~/Downloads/client_secret_*.json   Google OAuth Desktop client (if still there)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -32,6 +34,8 @@ echo "Packing:"
 add "$ROOT/android/app/google-services.json" "android/app/google-services.json"
 add "$ROOT/mac/config.json" "mac/config.json"
 add "$HOME/.android/debug.keystore" "home/.android/debug.keystore"
+add "$ROOT/android/fitmesh-release.jks" "android/fitmesh-release.jks"
+add "$ROOT/android/keystore.properties" "android/keystore.properties"
 for f in "$HOME"/Downloads/client_secret_*.apps.googleusercontent.com.json; do
   [ -e "$f" ] && add "$f" "oauth/$(basename "$f")"
 done

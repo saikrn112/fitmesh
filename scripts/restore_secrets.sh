@@ -26,4 +26,6 @@ put() { # put SRC_IN_IMAGE DEST
 put "android/app/google-services.json" "$ROOT/android/app/google-services.json"
 put "mac/config.json" "$ROOT/mac/config.json"
 put "home/.android/debug.keystore" "$HOME/.android/debug.keystore"
+put "android/fitmesh-release.jks" "$ROOT/android/fitmesh-release.jks"
+put "android/keystore.properties" "$ROOT/android/keystore.properties"
 echo "Done. OAuth client files (if any) stay in the image under oauth/."
