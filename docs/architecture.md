@@ -1,77 +1,42 @@
-# Architecture
+# FitMesh — Architecture
 
-**Status:** Proposed for independent review · **Updated:** 2026-11-30
+**Status:** Proposed · **Updated:** 2026-11-30
 
-## Objectives and constraints
-
-Provide a private, dependable read-only family dashboard for Fitbit steps and sleep. Parent and viewer may be in different countries and time zones. Design for multiple independently consenting parents, but demonstrate one real connection first. Health Connect and a custom parent phone app are not necessary for the initial cloud data path; Google's app and internet access are still necessary to get watch data to Google.
-
+## Primary path
 ```mermaid
 flowchart LR
-  W[Fitbit Inspire 3] -->|Bluetooth sync| G[Google Health on parent phone]
-  G -->|Internet sync| C[Google Health cloud]
-  P[Parent browser] -->|Google OAuth consent| O[OAuth callback]
-  C -->|read-only API| S[Sync worker]
-  O --> T[(Encrypted token store)]
-  T --> S
-  S --> D[(Health data and sync state)]
-  Q[Scheduler / durable jobs] --> S
-  S --> A[Alert evaluation]
-  A --> N[Notification delivery]
-  V[Viewer iPhone Safari] -->|authenticated HTTPS| B[Application API]
-  B --> D
-  B --> A
+  W[Fitbit] --> G[Google Health]
+  G --> H[Android Health Connect]
+  H --> A[Kotlin collector / WorkManager]
+  A --> R[(Room outbox)]
+  R --> F[(Firebase Firestore)]
+  A <-->|Auth / config / status| F
+  F <-->|Firebase SDK| D[Static React dashboard]
+  P[Google Play] --> A
 ```
+No continuously running custom API, VPS, queue service or Google Health cloud OAuth integration. Firebase Auth, Firestore, Hosting and Security Rules are the initial managed services. Kotlin, Health Connect SDK, WorkManager, Room; React/TypeScript static dashboard. Use SDK auth and TLS. Google Health cloud API is only a possible future alternative. Separate provider adapters, configuration and analytics; use Firebase Emulator Suite for local development, pin dependencies.
 
-The diagram is a logical model, not a deployment or a claim that the watch, Bluetooth link, or notification delivery can be monitored directly. The backend fetches only what has reached Google's service. Build a modular monolith and durable worker first; separate interfaces, not a fleet of microservices.
+## Enrollment and authorization
+Same APK for all devices in this project. On first launch after consent, Firebase anonymous auth yields UID and SDK-managed credentials; UID is installation identity, not physical device identity. Register only minimal pending metadata under own UID. Operator signs in via Google and is authorized by explicit immutable administrator UID allowlist (not just email/domain or any authenticated user). Match visible suffix on phone before approving. No pairing code. Approval document is admin-write-only; unapproved devices cannot upload health or read other installations. Firebase project config is public client config, not an admin secret. No service account key in APK or dashboard. Reinstall/clear data may yield new UID: require approval again, manually map history, never silently merge.
 
-## Proposed stack
+## Firestore contracts (proposed)
+- /enrollments/{uid}: minimal pending registration, version and server creation timestamp; own create/read with strict schema, admin list.
+- /devices/{uid}: admin-owned approval, label, enabled flag and permitted metrics.
+- /devices/{uid}/config/current: admin-owned version, sync interval, allowed metrics, bounded backfill, request ID.
+- /devices/{uid}/status/current: device-written heartbeat server timestamp, app version, permissions, read/upload timestamps, per-metric source freshness, applied config version, request acknowledgement and safe error code.
+- /devices/{uid}/steps/{dateKey}: deterministic daily aggregate with local date/zone, units, coverage, source provenance, observed/fetched timestamps.
+- /devices/{uid}/sleep/{recordKey}: deterministic source-scoped session ID, start/end UTC/offset, stages/unknown values, source and version timestamps.
+- Future: /devices/{uid}/plans and completion records, operator writes plans and participant reads own assignments only.
 
-TypeScript throughout: responsive React/Next.js application; server-side API and OAuth callback; PostgreSQL for durable records and queue state; a separately runnable worker with a durable PostgreSQL-backed queue. Use a managed Postgres and a managed secret/key service in deployment. This is a proposal, not an implemented or selected hosting provider. Version-pin dependencies during implementation. A fake provider and local development database must enable development without real health accounts or cloud secrets. Validate deployment, backups, and availability before storing real data.
+Separate admin-controlled config from device-written status. Explicit default-deny rules for each path and operation; own UID plus approved/enabled and allowed-metric checks on every write. Admin only reads across devices; own config reads remain narrowly scoped. Validate field allowlists, types, ranges and payload size; no wildcard access. Keep raw records only if justified; no sensitive payload in logs. Firestore indexes and bounded queries; paginate. No giant mutable JSON document.
 
-## Trust boundaries and authentication
+## Sync algorithm
+WorkManager unique periodic work, proposed 30 minutes (not exact; minimum supported interval and platform behavior must be verified), network constraints and backoff. First launch schedules worker; reboot recovery and force-stop limitations tested. Every run checks local consent, authentication and approval, downloads config, checks Health Connect availability/permissions including background access and history access where supported, reads bounded changes, caches in Room transaction, uploads deterministic upserts/deletions, and advances durable checkpoints only after persistence/acknowledgement. Handle token expiry, changes-token expiry, late edits, deletions, partial uploads, duplicate jobs and rolling reconciliation. Daily aggregate must use documented Health Connect aggregation/deduplication and verified source filters; compare against Google Health. Preserve sleep sessions and stages, use actual source IDs; missing is not zero. Limit backfill to authorized coverage, handle timezone/travel and daylight saving. Do not upload stale queued records after revoke; discard or quarantine on denied consent. Bound local cache and retry costs.
 
-Separate (1) parent Google consent, (2) viewer authentication and profile authorization, (3) internal service access. The parent connects using OAuth authorization code flow with PKCE, state and a nonce where applicable. Bind single-use state to an authenticated, authorized onboarding session and intended parent profile; validate redirect URI, issuer, audience, identity and callback state. Use Google-approved redirect URLs, no embedded webview. Request only documented activity and sleep read scopes and offline access where applicable. Link the resulting stable provider subject to one parent; guard against linking an unintended account. No token in URLs, local storage, browser logs, client bundles, or source control. Review [Google setup](https://developers.google.com/health/setup) and [authorization guidance](https://developers.google.com/health/migration/data-access) during implementation.
+Record separately last worker run, server-received heartbeat, successful read, acknowledged upload, and newest observed data per metric. A successful empty read does not refresh health freshness. Remote config/request sync is polled on next allowed run, not immediate. Dashboard computes stale status when opened; proactive alerts when closed need optional scheduled serverless logic later. No always-on server in Phase 1.
 
-Viewer authentication must use a vetted identity provider with phishing-resistant authentication where available; server sessions are secure, HTTP-only, same-site cookies with CSRF protection, expiry, and revocation. Every endpoint enforces membership and per-parent grants server-side. Parent consent cannot be inferred from the viewer's login. Do not invent production authentication as part of a mockup.
+## Release and portability
+Private Play testing track, same signing identity/application ID, increasing version code. Enable auto-update locally; track installed vs released version. Test update from v1 to v2 preserving UID, permissions, queue and data; not guaranteed silent/immediate. Verify Play health declarations, data safety and testing requirements before release. No custom APK updater in MVP. Firebase project per independent family is a future deployment option; parameterize project at build/deploy time, document reproducible setup; common multi-project Play binary not required now. Keep Firebase quotas, region, costs and policies under review; target free tier but no guarantee. No Firebase Functions required initially.
 
-## Data model and contracts
-
-Use stable internal IDs and restrictive foreign keys. Proposed entities:
-
-| Entity | Key fields and invariant |
-| --- | --- |
-| ParentProfile | id, display name, IANA timezone and effective timezone history; no raw OAuth identity in client responses |
-| Viewer / ProfileGrant | identity, parent ID, role, created/revoked timestamps; every read checks an active grant |
-| ProviderConnection | parent ID, provider, provider subject, granted scopes, consent state, authorization status, sync settings; unique provider subject per intended owner |
-| ProviderCredential | connection ID, encrypted refresh token and key version; separate from health tables; never returned to browser |
-| SyncRun / Cursor | connection, data type, attempt/start/end, outcome, safe error code, checkpoint, last successful request; cursor moves only after the entire corresponding batch is durable |
-| Steps | provider identity and source record ID or documented aggregation key, interval/date, value and unit, provider update time, fetched time; preserve provider aggregation semantics |
-| SleepSession / Stage | provider session ID, start/end instants and offsets, provider processing status, main-session flag when supplied, stage intervals/type, reported summaries and update/fetch timestamps |
-| Alert / Delivery | connection, condition, dedupe key, lifecycle, timestamps, channel and delivery state, no sensitive values in external payloads |
-| Consent / DeletionRequest | profile, grant, scope and policy versions, timestamps, revocation/deletion state and completion evidence without health payloads |
-
-Use source identifiers and provider versions/update times for idempotent upserts. Store raw provider response only if a reviewed, documented need warrants it; otherwise normalize the minimum fields needed. Preserve unknown stages and unprocessed/incomplete sessions. A provider adapter must specify source data, units, time zone/day boundary, aggregation, revisions and deletion semantics before implementing derived totals.
-
-Proposed API endpoints (all authenticated and scoped): `GET /api/profiles`, `GET /api/profiles/:id/overview?date=YYYY-MM-DD`, `GET /api/profiles/:id/steps?from=&to=`, `GET /api/profiles/:id/sleep?from=&to=`, `GET /api/profiles/:id/connection`, and `GET /api/alerts`. Dates require bounded, validated ranges. Return per-field status and provenance (`observed_at`, `provider_updated_at` if available, `fetched_at`, `as_of`, source); nullable values must not become zero. Responses include only authorized profiles. OAuth begin/callback and revocation endpoints require additional state, CSRF and authorization checks. Final schemas are an implementation deliverable, not a claim the provider supplies each timestamp.
-
-## Sync and lifecycle
-
-1. Parent authorizes; verify the account is linked to Google Health and store credentials encrypted. An authorization success is not proof of available data.
-2. Queue a bounded initial backfill. Record the selected range and coverage; paginate until completion. Background jobs and any webhook-triggered jobs use the same idempotent ingestion path.
-3. Schedule periodic incremental pulls with a bounded overlap or provider-supported change tracking, subject to verified endpoint behavior. Polling interval and API quota are configurable. Webhooks are optional only after authentication, retry and semantics are verified; periodic reconciliation remains the recovery path.
-4. Commit records and checkpoint atomically per unit of work. Use per-connection/type leases with expiry, deduplicated jobs and bounded concurrency; at-least-once execution is expected. Avoid missing late changes via rolling reconciliation and periodic deeper scans. Handle provider-side edits and deletions only using verified API semantics; record unresolved limitations explicitly.
-5. Use exponential backoff with jitter for transient errors and honor `Retry-After`; bound retries, send terminal jobs to a dead-letter state, and alert operators without health payloads. Never mark freshness merely because an empty request succeeded.
-6. Refresh access tokens server-side; serialize refresh per connection and safely persist rotations. Distinguish invalid/revoked grant from transient errors. On revocation, stop jobs, invalidate credentials, notify the viewer, and follow the parent's chosen deletion policy.
-
-Freshness has distinct clocks: last successful fetch, most recent available step interval, most recent sleep session, and authorization state. No latest event does not prove a disconnected device. Daily rollups, delayed overnight processing and genuinely inactive periods can all delay a value. Thresholds are configurable per metric, applied in the parent's local time, and tested with real data before enabling notifications by default.
-
-## Provider interface and migration
-
-Define an adapter for consent capabilities, account validation, supported data types, paginated fetch, normalization, and provider error mapping. Do not force incompatible sources into false uniformity: expose capability flags, provenance, time semantics, coverage and partial data. First adapter is Google Health; a Health Connect adapter requires a separate Android client and permissions and is explicitly deferred. Apple HealthKit is outside initial scope. Avoid assuming a direct API exposes Bluetooth status.
-
-## Feasibility gates and unresolved decisions
-
-Before production design is considered validated: prove a new Google Cloud project can use the API for the specific account; compare steps and stage records with Google Health; test historical ranges and corrections; check quota and webhook behavior; verify restricted-scope consent, verification and security-assessment requirements for the intended deployment and user count; test refresh token lifetime and reauthorization. Google says legacy Fitbit Web API was turned off November 2, 2026, and its replacement supports Fitbit devices; this does not guarantee any particular scope approval or account eligibility. See [API overview](https://developers.google.com/health/about), [setup](https://developers.google.com/health/setup), [sleep](https://developers.google.com/health/data-types/sleep), and [migration authorization](https://developers.google.com/health/migration/data-access).
-
-If access is not viable, present a decision with evidence: pursue Google verification, or prototype a parent Android Health Connect uploader with explicit permissions, OS background limits, recovery and phone-side operational burden. Do not silently switch architectures. Neither path repairs the watch-to-phone connection automatically.
+## References to verify during implementation
+[Health Connect](https://developer.android.com/health-and-fitness/guides/health-connect), [WorkManager](https://developer.android.com/topic/libraries/architecture/workmanager), [Firebase anonymous auth](https://firebase.google.com/docs/auth/android/anonymous-auth), [Firestore rules](https://firebase.google.com/docs/firestore/security/get-started), [Play testing](https://support.google.com/googleplay/android-developer/answer/9845334). These are design references, not evidence of tested implementation.
