@@ -4,12 +4,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // ======================================================================
-    // >>> ADMIN_UID PLACEHOLDER: replace with the Firebase Auth UID of the  <<<
-    // >>> operator's Google sign-in account before deploying.               <<<
-    // ======================================================================
+    // Operator (admin): Firebase Auth UID of the organizer's Google sign-in account.
+    // The Mac dashboard shows this UID on its "not the admin" screen. A UID is an identifier,
+    // not a secret: nobody can sign in as it. To change the admin, replace it and republish.
     function isAdmin() {
-      return request.auth != null && request.auth.uid == 'ADMIN_UID';
+      return request.auth != null && request.auth.uid == 'qYCqslNplmSSHXVlAtxCTdaikUm2';
     }
 
     function isOwner(uid) {

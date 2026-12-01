@@ -45,12 +45,19 @@ Logs contain only safe codes, permission booleans and document **counts**. They 
 
 ## Operator dashboard (Mac app)
 
-`mac/` is a native SwiftUI + Swift Charts app (macOS 14+) that reads Firestore read-only with your `gcloud` login (no service-account key, no Firebase SDK). It shows each approved device's status (sharing, last upload, heartbeat, last error, permissions), daily steps, and sleep sessions broken into deep / light (non-REM) / REM / awake, plus phones waiting for approval.
+`mac/` is a self-contained native SwiftUI + Swift Charts app (macOS 14+). It has no dependencies: it signs in with Google in the system browser (loopback + PKCE), exchanges that for a Firebase session over REST, keeps the refresh token in the Keychain, and reads Firestore **through the security rules** as the admin (`ADMIN_UID`). It shows each device's health and status, daily steps, and sleep (stage totals, plus a timeline at real clock times), along with phones waiting for approval.
+
+One-time setup:
+1. Firebase: add a **Web app** (for its `apiKey`) and enable the **Google** sign-in provider.
+2. Google Cloud → Credentials: create an **OAuth client ID** of type **Desktop app**, then add its client ID to Firebase → Authentication → Google → *Safelist client IDs from external projects*.
+3. Copy `mac/config.example.json` to `mac/config.json` (git-ignored) and fill in the values. They're public client identifiers; the rules are what protect the data.
+4. Sign in once. If the account isn't the admin yet, the app shows its UID: put that in `firestore.rules` (`isAdmin`) and publish.
 
 ```bash
-mac/scripts/build_app.sh            # -> mac/dist/FitMesh.app (add --install for ~/Applications)
-open mac/dist/FitMesh.app           # ⌘R refreshes; ⌘, sets the Firebase project id
+mac/scripts/build_app.sh --install   # -> mac/dist/FitMesh.app + FitMesh-<ver>.zip; copy to ~/Applications
 ```
+
+Signing: Developer ID (notarized when `FITMESH_NOTARY_PROFILE` is set) > Apple Development > ad-hoc. Without Developer ID, other Macs need a right-click → Open the first time.
 
 ## First-run acceptance (manual steps are human-only)
 
