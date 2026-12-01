@@ -1,0 +1,326 @@
+import Charts
+import SwiftUI
+
+struct ContentView: View {
+    @Environment(Store.self) private var store
+    @State private var selection: String?
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                Section("Devices") {
+                    ForEach(store.devices) { d in
+                        HStack(spacing: 8) {
+                            Image(systemName: d.enabled ? "checkmark.circle.fill" : "pause.circle.fill")
+                                .foregroundStyle(d.enabled ? Palette.good : Palette.warning)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(d.label)
+                                Text("…\(d.suffix)").font(.caption).foregroundStyle(.secondary).monospaced()
+                            }
+                        }
+                        .tag(d.id)
+                    }
+                }
+                if !store.pending.isEmpty {
+                    Section("Waiting for approval") {
+                        ForEach(store.pending, id: \.self) { uid in
+                            Label("…\(uid.suffix(8))", systemImage: "hourglass")
+                                .monospaced().foregroundStyle(.secondary)
+                                .help("Full UID: \(uid)\nCreate devices/\(uid) in the Firebase console to approve.")
+                        }
+                    }
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 200, ideal: 220)
+        } detail: {
+            if let error = store.error {
+                ContentUnavailableView("Couldn't load data", systemImage: "exclamationmark.triangle", description: Text(error))
+            } else if let device = store.devices.first(where: { $0.id == selection }) ?? store.devices.first {
+                DeviceDetail(device: device)
+            } else if store.loading {
+                ProgressView("Loading…")
+            } else {
+                ContentUnavailableView("No approved devices", systemImage: "iphone.slash",
+                                       description: Text("Approve a phone by creating devices/{uid} in Firestore."))
+            }
+        }
+        .toolbar {
+            ToolbarItem {
+                if store.loading { ProgressView().controlSize(.small) }
+            }
+            ToolbarItem {
+                Button { Task { await store.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    .help("Refresh (⌘R)")
+            }
+        }
+        .navigationSubtitle(store.pulledAt.map { "\(store.projectId) · updated \($0.formatted(.relative(presentation: .named)))" } ?? store.projectId)
+        .onChange(of: store.devices.map(\.id)) { _, ids in
+            if selection == nil || !ids.contains(selection!) { selection = ids.first }
+        }
+    }
+}
+
+struct DeviceDetail: View {
+    let device: DeviceData
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(device.label).font(.title.bold())
+                    Text(device.id).font(.caption).monospaced().foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                StatusTiles(device: device)
+                StepsCard(steps: device.steps)
+                SleepCard(nights: device.nights)
+                Text("Read-only view of Firestore. Missing days are gaps, never zero. Sleep stages are estimates from the source app.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(20)
+        }
+    }
+}
+
+// MARK: - Status
+
+struct StatusTiles: View {
+    let device: DeviceData
+    private var s: DeviceStatus { device.status }
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
+            Tile(title: "Sharing") {
+                StatusLabel(ok: device.enabled, okText: "On", badText: "Paused", badIcon: "pause.circle.fill", badColor: Palette.warning)
+            } detail: { Text(device.metrics.joined(separator: " · ")) }
+            Tile(title: "Last upload") { Text(relative(s.lastSuccessfulUpload)) } detail: { Text(absolute(s.lastSuccessfulUpload)) }
+            Tile(title: "Heartbeat") { Text(relative(s.heartbeat)) } detail: {
+                Text("\(s.trigger ?? "—") · v\(s.version ?? "?") · HC \(s.hcStatus ?? "?")")
+            }
+            Tile(title: "Last problem") {
+                if let e = s.lastError {
+                    StatusLabel(ok: false, okText: "", badText: e, badIcon: "exclamationmark.triangle.fill", badColor: Palette.critical)
+                } else {
+                    StatusLabel(ok: true, okText: "None", badText: "", badIcon: "", badColor: .clear)
+                }
+            } detail: { Text(s.lastError != nil ? absolute(s.lastErrorAt) : " ") }
+            Tile(title: "Permissions") {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack { perm("Steps", s.steps); perm("Sleep", s.sleep) }
+                    HStack { perm("Background", s.background); perm("History", s.history) }
+                }.font(.callout)
+            } detail: { EmptyView() }
+        }
+    }
+
+    private func perm(_ name: String, _ on: Bool) -> some View {
+        Label(name, systemImage: on ? "checkmark" : "xmark")
+            .foregroundStyle(on ? Color.primary : Palette.critical)
+    }
+    private func relative(_ d: Date?) -> String { d.map { $0.formatted(.relative(presentation: .named)) } ?? "never" }
+    private func absolute(_ d: Date?) -> String { d.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "—" }
+}
+
+struct StatusLabel: View {
+    let ok: Bool, okText: String, badText: String, badIcon: String, badColor: Color
+    var body: some View {
+        Label {
+            Text(ok ? okText : badText)
+        } icon: {
+            Image(systemName: ok ? "checkmark.circle.fill" : badIcon).foregroundStyle(ok ? Palette.good : badColor)
+        }
+    }
+}
+
+struct Tile<Value: View, Detail: View>: View {
+    let title: String
+    @ViewBuilder let value: Value
+    @ViewBuilder let detail: Detail
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            value.font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            detail.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .topLeading)
+        .padding(12)
+        .background(.background, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+    }
+}
+
+struct Card<Content: View>: View {
+    let title: String
+    let hero: String?
+    let subtitle: String?
+    @Binding var showTable: Bool
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title).font(.headline)
+                if let hero { Text(hero).font(.title2.weight(.semibold)) }
+                if let subtitle { Text(subtitle).font(.callout).foregroundStyle(.secondary) }
+                Spacer()
+                Picker("", selection: $showTable) {
+                    Text("Chart").tag(false); Text("Table").tag(true)
+                }.pickerStyle(.segmented).fixedSize().labelsHidden()
+            }
+            content
+        }
+        .padding(16)
+        .background(.background, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+    }
+}
+
+// MARK: - Steps
+
+struct StepsCard: View {
+    let steps: [StepDay]
+    @State private var showTable = false
+    @State private var selectedDay: Date?
+
+    private var domain: ClosedRange<Date> {
+        let cal = Calendar.current
+        let last = cal.startOfDay(for: steps.last?.day ?? Date())
+        let first = cal.date(byAdding: .day, value: -13, to: last)!
+        return first...cal.date(byAdding: .day, value: 1, to: last)!
+    }
+    private var selected: StepDay? {
+        guard let selectedDay else { return nil }
+        return steps.first { Calendar.current.isDate($0.day, inSameDayAs: selectedDay) }
+    }
+
+    var body: some View {
+        let latest = steps.last
+        Card(title: "Steps",
+             hero: latest.map { $0.count.formatted() },
+             subtitle: latest.map { "on \($0.day.formatted(.dateTime.weekday(.wide).day())) · \(steps.count) days uploaded" },
+             showTable: $showTable) {
+            if steps.isEmpty {
+                Text("No steps uploaded yet").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
+            } else if showTable {
+                Table(steps.reversed()) {
+                    TableColumn("Date", value: \.date)
+                    TableColumn("Steps") { Text($0.count.formatted()).monospacedDigit() }
+                    TableColumn("Zone", value: \.zone)
+                    TableColumn("Fetched") { Text($0.fetchedAt?.formatted(date: .abbreviated, time: .shortened) ?? "—") }
+                }
+                .frame(minHeight: 240)
+            } else {
+                Chart {
+                    ForEach(steps) { d in
+                        BarMark(x: .value("Day", d.day, unit: .day), y: .value("Steps", d.count), width: .ratio(0.6))
+                            .foregroundStyle(Palette.series1)
+                            .cornerRadius(4)
+                            .opacity(selected == nil || selected?.id == d.id ? 1 : 0.55)
+                    }
+                    if let s = selected {
+                        RuleMark(x: .value("Day", s.day, unit: .day))
+                            .foregroundStyle(Color.secondary.opacity(0.25))
+                            .annotation(position: .top, overflowResolution: .init(x: .fit, y: .disabled)) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(s.day.formatted(.dateTime.weekday(.abbreviated).day().month())).font(.caption.bold())
+                                    Text("\(s.count.formatted()) steps").font(.caption)
+                                }
+                                .padding(6)
+                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                            }
+                    }
+                }
+                .chartXScale(domain: domain)
+                .chartXSelection(value: $selectedDay)
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .day)) {
+                        AxisGridLine().foregroundStyle(.clear)
+                        AxisValueLabel(format: .dateTime.weekday(.narrow).day(), centered: true)
+                    }
+                }
+                .chartYAxis { AxisMarks { AxisGridLine(); AxisValueLabel() } }
+                .frame(height: 220)
+            }
+        }
+    }
+}
+
+// MARK: - Sleep
+
+struct SleepCard: View {
+    let nights: [Night]
+    @State private var showTable = false
+    @State private var selectedLabel: String?
+
+    private var shown: [Night] { Array(nights.prefix(14)) }
+    private var stagesPresent: [Stage] { Stage.allCases.filter { s in shown.contains { ($0.minutes[s] ?? 0) > 0 } } }
+    private var focus: Night? { shown.first { $0.label == selectedLabel } ?? shown.first }
+
+    var body: some View {
+        Card(title: "Sleep",
+             hero: shown.first.map { formatHM($0.asleepMinutes) },
+             subtitle: shown.first.map { "asleep, night ending \($0.end.formatted(.dateTime.weekday(.wide).day()))" },
+             showTable: $showTable) {
+            if shown.isEmpty {
+                Text("No sleep sessions uploaded yet").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
+            } else if showTable {
+                Table(shown) {
+                    TableColumn("Night ending") { Text($0.end.formatted(date: .abbreviated, time: .omitted)) }
+                    TableColumn("In bed") { Text("\($0.start.formatted(date: .omitted, time: .shortened)) → \($0.end.formatted(date: .omitted, time: .shortened))") }
+                    TableColumn("Deep") { Text(cell($0, .deep)).monospacedDigit() }
+                    TableColumn("Light") { Text(cell($0, .light)).monospacedDigit() }
+                    TableColumn("REM") { Text(cell($0, .rem)).monospacedDigit() }
+                    TableColumn("Awake") { Text(cell($0, .awake)).monospacedDigit() }
+                    TableColumn("Asleep") { Text(formatHM($0.asleepMinutes)).monospacedDigit() }
+                    TableColumn("Source") { Text($0.source) }
+                }
+                .frame(minHeight: 260)
+            } else {
+                Chart {
+                    ForEach(shown) { n in
+                        ForEach(n.segments) { seg in
+                            BarMark(xStart: .value("From", seg.fromHours), xEnd: .value("To", seg.toHours),
+                                    y: .value("Night", n.label), height: .fixed(18))
+                                .foregroundStyle(by: .value("Stage", seg.stage.label))
+                                .cornerRadius(3)
+                                .opacity(selectedLabel == nil || selectedLabel == n.label ? 1 : 0.5)
+                        }
+                    }
+                }
+                .chartForegroundStyleScale(domain: stagesPresent.map(\.label), range: stagesPresent.map(\.color))
+                .chartLegend(position: .top, alignment: .leading)
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: 2)) { v in
+                        AxisGridLine()
+                        AxisValueLabel { if let h = v.as(Double.self) { Text("\(Int(h))h") } }
+                    }
+                }
+                .chartYAxis { AxisMarks { AxisValueLabel() } }
+                .chartYSelection(value: $selectedLabel)
+                .frame(height: CGFloat(shown.count) * 28 + 50)
+
+                if let n = focus { NightBreakdown(night: n) }
+            }
+        }
+    }
+
+    private func cell(_ n: Night, _ s: Stage) -> String { (n.minutes[s] ?? 0) > 0 ? formatHM(n.minutes[s]!) : "–" }
+}
+
+struct NightBreakdown: View {
+    let night: Night
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(night.end.formatted(.dateTime.weekday(.wide).day().month())).font(.callout.bold())
+            Text("\(night.start.formatted(date: .omitted, time: .shortened)) → \(night.end.formatted(date: .omitted, time: .shortened))")
+                .foregroundStyle(.secondary)
+            ForEach(Stage.allCases.filter { (night.minutes[$0] ?? 0) > 0 }) { s in
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 2).fill(s.color).frame(width: 10, height: 10)
+                    Text("\(s.label)\(s.isNonREM ? " (NREM)" : "") \(formatHM(night.minutes[s]!))")
+                }
+            }
+            Spacer()
+            Text(night.source).font(.caption).foregroundStyle(.secondary)
+        }
+        .font(.callout)
+    }
+}

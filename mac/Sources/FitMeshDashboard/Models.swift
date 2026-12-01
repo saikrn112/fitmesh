@@ -1,0 +1,143 @@
+import Foundation
+import SwiftUI
+
+enum ISO {
+    private static let fractional: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+    private static let plain = ISO8601DateFormatter()
+    static func date(_ value: Any?) -> Date? {
+        guard let s = value as? String else { return nil }
+        return fractional.date(from: s) ?? plain.date(from: s)
+    }
+    static let day: DateFormatter = {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f
+    }()
+}
+
+struct DeviceStatus {
+    var heartbeat: Date?
+    var lastSuccessfulUpload: Date?
+    var lastError: String?
+    var lastErrorAt: Date?
+    var trigger: String?
+    var version: String?
+    var hcStatus: String?
+    var steps = false, sleep = false, background = false, history = false
+
+    init(_ f: Fields) {
+        heartbeat = ISO.date(f["heartbeat"])
+        lastSuccessfulUpload = ISO.date(f["lastSuccessfulUpload"])
+        lastError = f["lastError"] as? String
+        lastErrorAt = ISO.date(f["lastErrorAt"])
+        trigger = f["trigger"] as? String
+        version = f["version"] as? String
+        hcStatus = f["hcStatus"] as? String
+        steps = f["stepsPermission"] as? Bool ?? false
+        sleep = f["sleepPermission"] as? Bool ?? false
+        background = f["backgroundPermission"] as? Bool ?? false
+        history = f["historyPermission"] as? Bool ?? false
+    }
+}
+
+struct StepDay: Identifiable {
+    var id: String { date }
+    let date: String
+    let day: Date
+    let count: Int
+    let zone: String
+    let fetchedAt: Date?
+}
+
+/// Stack order deep → light → REM → awake follows the validated categorical slot order.
+enum Stage: String, CaseIterable, Identifiable {
+    case deep, light, rem, awake, other
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .deep: "Deep"; case .light: "Light"; case .rem: "REM"; case .awake: "Awake"; case .other: "Unspecified"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .deep: Palette.series1; case .light: Palette.series2; case .rem: Palette.series3
+        case .awake: Palette.series4; case .other: Palette.unspecified
+        }
+    }
+    var isNonREM: Bool { self == .deep || self == .light }
+
+    /// Health Connect stage name (as uploaded) or raw int → display group.
+    static func from(name: String?, type: Int?) -> Stage {
+        let n = name ?? [1: "awake", 2: "sleeping", 3: "out_of_bed", 4: "light", 5: "deep", 6: "rem", 7: "awake_in_bed"][type ?? 0] ?? "unknown"
+        switch n {
+        case "deep": return .deep
+        case "light": return .light
+        case "rem": return .rem
+        case "awake", "awake_in_bed", "out_of_bed": return .awake
+        default: return .other
+        }
+    }
+}
+
+struct Segment: Identifiable {
+    let id = UUID()
+    let stage: Stage
+    let fromHours: Double
+    let toHours: Double
+}
+
+struct Night: Identifiable {
+    let id: String
+    let start: Date
+    let end: Date
+    let source: String
+    let minutes: [Stage: Double]
+    let segments: [Segment]
+
+    var asleepMinutes: Double { (minutes[.deep] ?? 0) + (minutes[.light] ?? 0) + (minutes[.rem] ?? 0) + (minutes[.other] ?? 0) }
+    var inBedMinutes: Double { end.timeIntervalSince(start) / 60 }
+    var label: String { end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
+
+    init?(id: String, _ f: Fields) {
+        guard let start = ISO.date(f["start"]), let end = ISO.date(f["end"]) else { return nil }
+        self.id = id; self.start = start; self.end = end
+        source = f["source"] as? String ?? "?"
+        var totals: [Stage: Double] = [:]
+        let stages = f["stages"] as? [Any] ?? []
+        if stages.isEmpty {
+            totals[.other] = end.timeIntervalSince(start) / 60
+        }
+        for case let s as Fields in stages {
+            guard let a = ISO.date(s["start"]), let b = ISO.date(s["end"]) else { continue }
+            let stage = Stage.from(name: s["stage"] as? String, type: s["type"] as? Int)
+            totals[stage, default: 0] += b.timeIntervalSince(a) / 60
+        }
+        minutes = totals
+        var acc = 0.0
+        segments = Stage.allCases.compactMap { stage in
+            guard let m = totals[stage], m > 0 else { return nil }
+            defer { acc += m / 60 }
+            return Segment(stage: stage, fromHours: acc, toHours: acc + m / 60)
+        }
+    }
+}
+
+struct DeviceData: Identifiable, Hashable {
+    let id: String
+    let label: String
+    let enabled: Bool
+    let metrics: [String]
+    let status: DeviceStatus
+    let steps: [StepDay]
+    let nights: [Night]
+
+    var suffix: String { String(id.suffix(8)) }
+    static func == (a: DeviceData, b: DeviceData) -> Bool { a.id == b.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
+}
+
+func formatHM(_ minutes: Double) -> String {
+    let m = Int(minutes.rounded())
+    return "\(m / 60)h \(String(format: "%02d", m % 60))m"
+}

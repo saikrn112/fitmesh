@@ -9,3 +9,7 @@
 **/*.jks
 **/*.keystore
 .firebase/
+
+# Mac dashboard build output
+mac/.build/
+mac/dist/

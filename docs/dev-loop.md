@@ -43,6 +43,15 @@ scripts/logs.sh 60       # more context if needed
 
 Logs contain only safe codes, permission booleans and document **counts**. They never contain step counts or sleep times. Debug builds also log the full anonymous UID, so the operator can create `devices/{uid}`.
 
+## Operator dashboard (Mac app)
+
+`mac/` is a native SwiftUI + Swift Charts app (macOS 14+) that reads Firestore read-only with your `gcloud` login (no service-account key, no Firebase SDK). It shows each approved device's status (sharing, last upload, heartbeat, last error, permissions), daily steps, and sleep sessions broken into deep / light (non-REM) / REM / awake, plus phones waiting for approval.
+
+```bash
+mac/scripts/build_app.sh            # -> mac/dist/FitMesh.app (add --install for ~/Applications)
+open mac/dist/FitMesh.app           # ⌘R refreshes; ⌘, sets the Firebase project id
+```
+
 ## First-run acceptance (manual steps are human-only)
 
 1. `scripts/loop.sh`. Build and install succeed.
