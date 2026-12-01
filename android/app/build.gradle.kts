@@ -5,7 +5,7 @@ plugins {
 }
 android {
     namespace = "org.fitmesh.app"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "org.fitmesh.app"
         minSdk = 28
@@ -15,6 +15,7 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { buildConfig = true }
 }
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")
