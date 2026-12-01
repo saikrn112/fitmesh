@@ -5,6 +5,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(Store.self) private var store
     @State private var selection: String?
+    @State private var approving: String?
 
     var body: some View {
         NavigationSplitView {
@@ -28,10 +29,18 @@ struct ContentView: View {
                 if !store.pending.isEmpty {
                     Section("Waiting for approval") {
                         ForEach(store.pending, id: \.self) { uid in
-                            Label("…\(uid.suffix(8))", systemImage: "hourglass")
-                                .monospaced().foregroundStyle(.secondary)
-                                .help("Full UID: \(uid)\nCreate devices/\(uid) in the Firebase console to approve.")
-                                .contextMenu { Button("Copy UID") { copy(uid) } }
+                            HStack {
+                                Label("…\(uid.suffix(8))", systemImage: "hourglass")
+                                    .monospaced().foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Approve…") { approving = uid }
+                                    .controlSize(.small).buttonStyle(.borderedProminent)
+                            }
+                            .help("Full UID: \(uid)")
+                            .contextMenu {
+                                Button("Approve…") { approving = uid }
+                                Button("Copy UID") { copy(uid) }
+                            }
                         }
                     }
                 }
@@ -49,6 +58,9 @@ struct ContentView: View {
             case .ready:
                 dataDetail
             }
+        }
+        .sheet(item: Binding(get: { approving.map(PendingID.init) }, set: { approving = $0?.id })) { p in
+            ApproveSheet(uid: p.id)
         }
         .toolbar {
             ToolbarItem {
@@ -88,6 +100,53 @@ struct ContentView: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+struct PendingID: Identifiable { let id: String }
+
+/// Approve a waiting phone: match the Phone ID shown on the phone, give it a label, create devices/{uid}.
+struct ApproveSheet: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let uid: String
+    @State private var label = ""
+    @State private var working = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Approve this phone?").font(.title2.bold())
+            Text("Check that the phone's FitMesh screen shows this Phone ID:").foregroundStyle(.secondary)
+            Text(String(uid.suffix(8)))
+                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+            TextField("Name (e.g. Mom)", text: $label)
+                .textFieldStyle(.roundedBorder)
+            Text("It will share steps and sleep. You can pause it later.").font(.caption).foregroundStyle(.secondary)
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.critical).font(.callout)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button {
+                    working = true
+                    Task {
+                        error = await store.approve(uid: uid, label: label)
+                        working = false
+                        if error == nil { dismiss() }
+                    }
+                } label: { working ? AnyView(ProgressView().controlSize(.small)) : AnyView(Text("Approve")) }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+                .disabled(label.trimmingCharacters(in: .whitespaces).isEmpty || working)
+            }
+        }
+        .padding(24)
+        .frame(width: 420)
     }
 }
 

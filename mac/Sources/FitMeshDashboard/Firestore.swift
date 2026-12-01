@@ -2,7 +2,7 @@ import Foundation
 
 /// Minimal Firestore REST reader. Authenticates with the operator's Firebase ID token (see Auth.swift),
 /// so every request is checked by the security rules (ADMIN_UID). No SDK, no service-account key.
-/// Read-only: the dashboard never writes.
+/// Writes are limited to approving a phone (creating devices/{uid}), which the rules allow only the admin.
 typealias Fields = [String: Any]
 
 enum FirestoreError: LocalizedError {
@@ -50,6 +50,25 @@ struct FirestoreClient {
             throw FirestoreError.badResponse
         }
         return object
+    }
+
+    /// Approve a phone: create devices/{uid} = {enabled: true, metrics, label}. Fails if it already exists.
+    func approveDevice(uid: String, label: String, metrics: [String] = ["steps", "sleep"]) async throws {
+        guard let url = URL(string: "\(base)/devices?documentId=\(uid)") else { throw FirestoreError.badResponse }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: Fields = ["fields": [
+            "enabled": ["booleanValue": true],
+            "metrics": ["arrayValue": ["values": metrics.map { ["stringValue": $0] }]],
+            "label": ["stringValue": label],
+        ]]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 403 || code == 401 { throw FirestoreError.denied }
+        guard code == 200 else { throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self)) }
     }
 
     func document(_ path: String) async throws -> Fields? {

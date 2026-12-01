@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UserNotifications
 
 @MainActor
 @Observable
@@ -36,6 +37,41 @@ final class Store {
         } catch {
             self.error = error.localizedDescription
             access = .needsSignIn
+        }
+    }
+
+    /// Approve a waiting phone (admin only, enforced by the rules), then reload.
+    func approve(uid: String, label: String) async -> String? {
+        guard let auth, let config else { return "Not configured" }
+        do {
+            guard let session = try await auth.currentSession() else { access = .needsSignIn; return "Please sign in again" }
+            try await FirestoreClient(project: config.projectId, token: session.idToken)
+                .approveDevice(uid: uid, label: label.trimmingCharacters(in: .whitespaces))
+            await refresh()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Local macOS notification for phones that started waiting since we last looked.
+    private func notifyNewPending(_ ids: [String]) {
+        let key = "notifiedPending"
+        var seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let fresh = ids.filter { !seen.contains($0) }
+        seen.formUnion(ids)
+        UserDefaults.standard.set(Array(seen), forKey: key)
+        guard !fresh.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            for uid in fresh {
+                let content = UNMutableNotificationContent()
+                content.title = "New phone waiting for approval"
+                content.body = "Phone ID …\(uid.suffix(8)). Open FitMesh to check it and approve."
+                content.sound = .default
+                center.add(UNNotificationRequest(identifier: "pending-\(uid)", content: content, trigger: nil))
+            }
         }
     }
 
@@ -81,6 +117,7 @@ final class Store {
             }
             let approved = Set(loaded.map(\.id))
             pending = try await client.list("enrollments").map(\.id).filter { !approved.contains($0) }
+            notifyNewPending(pending)
             devices = loaded.sorted { $0.label < $1.label }
             pulledAt = Date()
             access = .ready
