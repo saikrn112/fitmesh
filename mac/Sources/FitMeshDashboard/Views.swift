@@ -38,15 +38,16 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 220)
         } detail: {
-            if let error = store.error {
-                ContentUnavailableView("Couldn't load data", systemImage: "exclamationmark.triangle", description: Text(error))
-            } else if let device = store.devices.first(where: { $0.id == selection }) ?? store.devices.first {
-                DeviceDetail(device: device)
-            } else if store.loading {
-                ProgressView("Loading…")
-            } else {
-                ContentUnavailableView("No approved devices", systemImage: "iphone.slash",
-                                       description: Text("Approve a phone by creating devices/{uid} in Firestore."))
+            switch store.access {
+            case .unconfigured:
+                ContentUnavailableView("Not configured", systemImage: "gearshape.2",
+                                       description: Text("This build has no Firebase sign-in settings. Rebuild with mac/config.json (see mac/config.example.json)."))
+            case .needsSignIn, .signingIn:
+                SignInView()
+            case .notAdmin:
+                NotAdminView()
+            case .ready:
+                dataDetail
             }
         }
         .toolbar {
@@ -71,9 +72,83 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder private var dataDetail: some View {
+        if let error = store.error {
+            ContentUnavailableView("Couldn't load data", systemImage: "exclamationmark.triangle", description: Text(error))
+        } else if let device = store.devices.first(where: { $0.id == selection }) ?? store.devices.first {
+            DeviceDetail(device: device)
+        } else if store.loading {
+            ProgressView("Loading…")
+        } else {
+            ContentUnavailableView("No approved devices", systemImage: "iphone.slash",
+                                   description: Text("Approve a phone by creating devices/{uid} in Firestore."))
+        }
+    }
+
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+struct SignInView: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        VStack(spacing: 18) {
+            if let icon = NSApp.applicationIconImage {
+                Image(nsImage: icon).resizable().frame(width: 96, height: 96)
+            }
+            Text("FitMesh").font(.largeTitle.bold())
+            Text("Sign in with the Google account that organizes your family's FitMesh.")
+                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 360)
+            if store.access == .signingIn {
+                ProgressView("Finish signing in in your browser…").padding(.top, 4)
+            } else {
+                Button { Task { await store.signIn() } } label: {
+                    Label("Sign in with Google", systemImage: "person.crop.circle.badge.checkmark")
+                        .frame(minWidth: 220)
+                }
+                .controlSize(.large).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            }
+            if let error = store.error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Palette.critical).font(.callout).frame(maxWidth: 420)
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct NotAdminView: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("This account isn't the FitMesh admin", systemImage: "lock.fill").font(.title2.bold())
+            Text("Signed in as \(store.account?.email ?? "a Google account"). The Firestore rules only let the admin UID read data.")
+                .foregroundStyle(.secondary)
+            if let uid = store.account?.uid {
+                GroupBox {
+                    HStack {
+                        Text(uid).monospaced().textSelection(.enabled)
+                        Spacer()
+                        Button("Copy UID") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(uid, forType: .string)
+                        }
+                    }
+                }
+            }
+            Text("To make this account the admin, put this UID in place of ADMIN_UID in firestore.rules, publish the rules, then refresh (⌘R).")
+                .font(.callout)
+            HStack {
+                Button("Refresh") { Task { await store.refresh() } }.keyboardShortcut("r")
+                Button("Use another account") { Task { await store.signOut() } }
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

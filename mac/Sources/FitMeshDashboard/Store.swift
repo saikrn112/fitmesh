@@ -4,25 +4,59 @@ import Observation
 @MainActor
 @Observable
 final class Store {
+    enum Access { case unconfigured, needsSignIn, signingIn, ready, notAdmin }
+
     var devices: [DeviceData] = []
     var pending: [String] = []
     var error: String?
     var loading = false
     var pulledAt: Date?
+    var access: Access
+    var account: Session?
 
-    /// Firebase project id. Baked into Info.plist at build time from android/app/google-services.json;
-    /// can be overridden in Settings (stored in UserDefaults).
-    var projectId: String = UserDefaults.standard.string(forKey: "projectId")
-        ?? (Bundle.main.object(forInfoDictionaryKey: "FitMeshProjectID") as? String) ?? ""
+    let config: AppConfig?
+    private let auth: AuthService?
+
+    var projectId: String { config?.projectId ?? "" }
+
+    init() {
+        config = AppConfig.load()
+        auth = config.map(AuthService.init(config:))
+        access = config == nil ? .unconfigured : .ready
+    }
+
+    func signIn() async {
+        guard let auth else { return }
+        access = .signingIn
+        error = nil
+        do {
+            account = try await auth.signIn()
+            access = .ready
+            await refresh()
+        } catch {
+            self.error = error.localizedDescription
+            access = .needsSignIn
+        }
+    }
+
+    func signOut() async {
+        await auth?.signOut()
+        account = nil
+        devices = []
+        pending = []
+        pulledAt = nil
+        access = config == nil ? .unconfigured : .needsSignIn
+    }
 
     func refresh() async {
-        let project = projectId.trimmingCharacters(in: .whitespaces)
-        guard !project.isEmpty else { error = "Set the Firebase project ID in Settings (⌘,)."; return }
-        UserDefaults.standard.set(project, forKey: "projectId")
+        guard let auth, let config else { access = .unconfigured; return }
+        guard access != .signingIn else { return }
         loading = true
         defer { loading = false }
         do {
-            let client = FirestoreClient(project: project, token: try await FirestoreClient.accessToken())
+            guard let session = try await auth.currentSession() else { access = .needsSignIn; return }
+            account = session
+            let client = FirestoreClient(project: config.projectId, token: session.idToken)
             var loaded: [DeviceData] = []
             for doc in try await client.list("devices") {
                 let uid = doc.id
@@ -49,7 +83,12 @@ final class Store {
             pending = try await client.list("enrollments").map(\.id).filter { !approved.contains($0) }
             devices = loaded.sorted { $0.label < $1.label }
             pulledAt = Date()
+            access = .ready
             error = nil
+        } catch FirestoreError.denied {
+            access = .notAdmin
+            devices = []
+            pending = []
         } catch {
             self.error = error.localizedDescription
         }

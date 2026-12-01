@@ -32,14 +32,16 @@ struct FitMeshDashboardApp: App {
 struct SettingsView: View {
     @Environment(Store.self) private var store
     var body: some View {
-        @Bindable var store = store
         Form {
-            TextField("Firebase project ID", text: $store.projectId)
-            TextField("gcloud path", text: Binding(
-                get: { UserDefaults.standard.string(forKey: "gcloudPath") ?? "" },
-                set: { UserDefaults.standard.set($0, forKey: "gcloudPath") }),
-                prompt: Text(FirestoreClient.gcloudPath() ?? "auto-detect"))
-            Text("Data is read with your `gcloud` login (gcloud auth login). Read-only.")
+            LabeledContent("Project", value: store.projectId.isEmpty ? "Not configured" : store.projectId)
+            if let account = store.account {
+                LabeledContent("Signed in as", value: account.email ?? "Google account")
+                LabeledContent("UID") { Text(account.uid).monospaced().textSelection(.enabled) }
+                Button("Sign out", role: .destructive) { Task { await store.signOut() } }
+            } else {
+                LabeledContent("Account", value: "Not signed in")
+            }
+            Text("FitMesh signs in with Google and reads data through your Firestore security rules. Read-only.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)

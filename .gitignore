@@ -13,3 +13,4 @@
 # Mac dashboard build output
 mac/.build/
 mac/dist/
+mac/config.json

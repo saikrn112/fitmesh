@@ -1,0 +1,6 @@
+{
+  "projectId": "your-firebase-project-id",
+  "apiKey": "Firebase Web app apiKey (Project settings → Your apps → Web)",
+  "oauthClientId": "Google Cloud → Credentials → OAuth client ID (type: Desktop app)",
+  "oauthClientSecret": "that Desktop client's secret (not confidential for installed apps)"
+}

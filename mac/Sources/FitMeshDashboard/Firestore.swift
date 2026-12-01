@@ -1,19 +1,19 @@
 import Foundation
 
-/// Minimal Firestore REST reader. Authenticates with the operator's own `gcloud` login
-/// (project-owner IAM), so it needs no service-account key and no Firebase SDK.
+/// Minimal Firestore REST reader. Authenticates with the operator's Firebase ID token (see Auth.swift),
+/// so every request is checked by the security rules (ADMIN_UID). No SDK, no service-account key.
 /// Read-only: the dashboard never writes.
 typealias Fields = [String: Any]
 
 enum FirestoreError: LocalizedError {
-    case token(String)
+    case denied
     case http(Int, String)
     case badResponse
 
     var errorDescription: String? {
         switch self {
-        case .token(let detail):
-            return "Couldn't get a gcloud access token.\n\(detail)\nIf you're signed out, run `gcloud auth login` in Terminal, then refresh (⌘R)."
+        case .denied:
+            return "This account isn't allowed to read FitMesh data."
         case .http(let code, let body):
             return "Firestore returned HTTP \(code).\n\(body)"
         case .badResponse:
@@ -35,60 +35,14 @@ struct FirestoreClient {
         "https://firestore.googleapis.com/v1/projects/\(project)/databases/(default)/documents"
     }
 
-    /// Where gcloud usually lives. GUI apps don't inherit the Terminal PATH, so we look it up
-    /// ourselves (or use the path set in Settings) instead of relying on a shell profile.
-    static func gcloudPath() -> String? {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser.path
-        let candidates = [
-            UserDefaults.standard.string(forKey: "gcloudPath"),
-            "/opt/homebrew/bin/gcloud",
-            "/usr/local/bin/gcloud",
-            "\(home)/google-cloud-sdk/bin/gcloud",
-            "/opt/homebrew/share/google-cloud-sdk/bin/gcloud",
-            "/usr/local/share/google-cloud-sdk/bin/gcloud",
-        ]
-        return candidates.compactMap { $0 }.filter { !$0.isEmpty }.first { fm.isExecutableFile(atPath: $0) }
-    }
-
-    /// `gcloud auth print-access-token`, run directly (no shell profile) with Homebrew's bin dirs on
-    /// PATH so gcloud finds a supported Python rather than macOS's built-in 3.9.
-    static func accessToken() async throws -> String {
-        guard let gcloud = gcloudPath() else {
-            throw FirestoreError.token("gcloud not found. Install it (brew install --cask google-cloud-sdk) or set its path in Settings (⌘,).")
-        }
-        return try await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: gcloud)
-            process.arguments = ["auth", "print-access-token"]
-            var env = ProcessInfo.processInfo.environment
-            let gcloudDir = (gcloud as NSString).deletingLastPathComponent
-            env["PATH"] = [gcloudDir, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", env["PATH"] ?? ""]
-                .filter { !$0.isEmpty }.joined(separator: ":")
-            process.environment = env
-            let out = Pipe(), err = Pipe()
-            process.standardOutput = out
-            process.standardError = err
-            try process.run()
-            let outData = out.fileHandleForReading.readDataToEndOfFile()
-            let errData = err.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let token = String(decoding: outData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard process.terminationStatus == 0, !token.isEmpty, !token.contains(" ") else {
-                throw FirestoreError.token(String(String(decoding: errData, as: UTF8.self).suffix(300)))
-            }
-            return token
-        }.value
-    }
-
     func get(_ path: String, query: String = "") async throws -> Fields? {
         guard let url = URL(string: "\(base)/\(path)\(query)") else { throw FirestoreError.badResponse }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(project, forHTTPHeaderField: "x-goog-user-project")
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 404 { return nil }
+        if code == 403 || code == 401 { throw FirestoreError.denied }
         guard code == 200 else {
             throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self))
         }
