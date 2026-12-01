@@ -1,7 +1,7 @@
-# Parentscap
+# FitMesh
 
-Parentscap is a proposed private family dashboard for step counts, sleep, and the freshness of wearable data. The first integration targets one consenting Fitbit user and the Google Health API; Samsung support is a later provider. This repository currently contains design documents only, not an application.
+Private fitness monitoring and management for a trusted circle of family or friends. Phase 1: one consenting participant (Mom), Fitbit Inspire 3, Android Health Connect collector, Firebase and a mobile-friendly dashboard for the operator. No participant FitMesh login, pairing code or dedicated backend server.
 
-Start with [product and experience](docs/product-design.md), then review the [architecture](docs/architecture.md), [security and operations](docs/security-operations.md), and [implementation and review plan](docs/implementation-plan.md).
+The same app should enroll a second phone (Dad) without code changes. Future releases add individual exercise plans, completion tracking and fitness analytics; independent family deployments are a portability goal, not MVP scope.
 
-All implementation decisions are proposals for review. The first release is gated on a real-account Google Health API feasibility test, especially long-lived authorization and available data. Do not put actual health data, credentials, or tokens in the repository.
+Design only; no app has been implemented. Read [product](docs/product-design.md), [architecture](docs/architecture.md), [security](docs/security-operations.md) and [implementation](docs/implementation-plan.md). Never commit actual health records or credentials.
