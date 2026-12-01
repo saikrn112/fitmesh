@@ -71,7 +71,11 @@ struct ContentView: View {
                     .help("Refresh (⌘R)")
             }
         }
-        .navigationSubtitle(store.pulledAt.map { "\(store.projectId) · updated \($0.formatted(.relative(presentation: .named)))" } ?? store.projectId)
+        .navigationSubtitle(store.pulledAt.map { "\(store.projectId) · updated \($0.formatted(date: .omitted, time: .shortened))" } ?? store.projectId)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Coming back to the app: reload if the data is more than a minute old.
+            if (store.pulledAt.map { Date().timeIntervalSince($0) > 60 } ?? true) { Task { await store.refresh() } }
+        }
         .onChange(of: store.devices.map(\.id)) { _, ids in
             if selection == nil || !ids.contains(selection!) { selection = ids.first }
         }
