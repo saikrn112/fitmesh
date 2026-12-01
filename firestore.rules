@@ -1,0 +1,105 @@
+rules_version = '2';
+
+// FitMesh Firestore security rules. Default deny: anything not matched below is refused.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ======================================================================
+    // >>> ADMIN_UID PLACEHOLDER: replace with the Firebase Auth UID of the  <<<
+    // >>> operator's Google sign-in account before deploying.               <<<
+    // ======================================================================
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == 'ADMIN_UID';
+    }
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // Approved = admin-written devices/{uid} exists, enabled == true, metric listed.
+    function approvedFor(uid, metric) {
+      let path = /databases/$(database)/documents/devices/$(uid);
+      return exists(path)
+        && get(path).data.get('enabled', false) == true
+        && get(path).data.get('metrics', []) is list
+        && metric in get(path).data.get('metrics', []);
+    }
+
+    // Optional typed fields (absent is fine).
+    function optStr(d, k, n) { return !(k in d) || (d[k] is string && d[k].size() <= n); }
+    function optBool(d, k) { return !(k in d) || d[k] is bool; }
+    function optTs(d, k) { return !(k in d) || d[k] is timestamp; }
+    function optCount(d, k) { return !(k in d) || (d[k] is int && d[k] >= 0 && d[k] <= 10000); }
+
+    match /enrollments/{uid} {
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['version', 'createdAt'])
+        && request.resource.data.keys().hasAll(['version', 'createdAt'])
+        && request.resource.data.version is string
+        && request.resource.data.version.size() <= 32
+        && request.resource.data.createdAt == request.time;
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    match /devices/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow write: if isAdmin();
+
+      // Device-written diagnostics. Small, allow-listed fields only; no health values.
+      match /status/{doc} {
+        allow read: if isAdmin();
+        allow create, update: if doc == 'current' && isOwner(uid) && validStatus(request.resource.data);
+        allow delete: if isAdmin();
+      }
+
+      match /steps/{date} {
+        allow read: if isAdmin();
+        allow create, update: if isOwner(uid) && approvedFor(uid, 'steps') && validSteps(date, request.resource.data);
+        allow delete: if isAdmin();
+      }
+
+      match /sleep/{id} {
+        allow read: if isAdmin();
+        allow create, update: if isOwner(uid) && approvedFor(uid, 'sleep') && validSleep(id, request.resource.data);
+        allow delete: if isAdmin();
+      }
+    }
+
+    function validStatus(d) {
+      return d.keys().hasOnly([
+          'heartbeat', 'version', 'trigger', 'hcStatus',
+          'stepsPermission', 'sleepPermission', 'backgroundPermission', 'historyPermission',
+          'lastError', 'lastErrorAt', 'lastSuccessfulUpload', 'stepsDocs', 'sleepDocs'])
+        && optTs(d, 'heartbeat') && optTs(d, 'lastErrorAt') && optTs(d, 'lastSuccessfulUpload')
+        && optStr(d, 'version', 32) && optStr(d, 'trigger', 16) && optStr(d, 'hcStatus', 32)
+        && optStr(d, 'lastError', 32)
+        && optBool(d, 'stepsPermission') && optBool(d, 'sleepPermission')
+        && optBool(d, 'backgroundPermission') && optBool(d, 'historyPermission')
+        && optCount(d, 'stepsDocs') && optCount(d, 'sleepDocs');
+    }
+
+    function validSteps(date, d) {
+      return date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.keys().hasOnly(['date', 'zone', 'count', 'fetchedAt'])
+        && d.keys().hasAll(['date', 'zone', 'count', 'fetchedAt'])
+        && d.date == date
+        && d.zone is string && d.zone.size() <= 64
+        && d.count is int && d.count >= 0 && d.count <= 200000
+        && d.fetchedAt == request.time;
+    }
+
+    function validSleep(id, d) {
+      return id.matches('^[0-9a-f]{64}$')
+        && d.keys().hasOnly(['start', 'end', 'source', 'stages', 'fetchedAt'])
+        && d.keys().hasAll(['start', 'end', 'source', 'stages', 'fetchedAt'])
+        && d.start is string && d.start.size() <= 40
+        && d.end is string && d.end.size() <= 40
+        && d.source is string && d.source.size() <= 128
+        && d.stages is list && d.stages.size() <= 500
+        && d.fetchedAt == request.time;
+    }
+  }
+}
