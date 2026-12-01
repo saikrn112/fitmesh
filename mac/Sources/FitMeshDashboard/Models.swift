@@ -61,8 +61,8 @@ enum Stage: String, CaseIterable, Identifiable {
     }
     var color: Color {
         switch self {
-        case .deep: Palette.series1; case .light: Palette.series2; case .rem: Palette.series3
-        case .awake: Palette.series4; case .other: Palette.unspecified
+        case .deep: Palette.sleepDeep; case .light: Palette.sleepLight; case .rem: Palette.sleepREM
+        case .awake: Palette.sleepAwake; case .other: Palette.unspecified
         }
     }
     var isNonREM: Bool { self == .deep || self == .light }

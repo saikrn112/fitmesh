@@ -8,6 +8,13 @@ enum Palette {
     static let series3 = Color(light: 0x1baf7a, dark: 0x199e70) // aqua
     static let series4 = Color(light: 0xeda100, dark: 0xc98500) // yellow
     static let unspecified = Color(light: 0xa9a8a0, dark: 0x6b6a64)
+    // Sleep stages follow the familiar Apple Health convention (deep indigo → core blue → REM cyan →
+    // awake coral). Validated: adjacent CVD ΔE ≥ 12 in both modes. Lightness varies on purpose
+    // (stages are ordered); lowest-contrast steps are relieved by legend, totals, hover and table.
+    static let sleepDeep = Color(light: 0x3a2fa8, dark: 0x4f47d6)
+    static let sleepLight = Color(light: 0x0a6fe0, dark: 0x1a8cff)
+    static let sleepREM = Color(light: 0x1fa8dc, dark: 0x4fd1ff)
+    static let sleepAwake = Color(light: 0xe8553a, dark: 0xff6f57)
     // Status colors: reserved, always paired with an icon + label.
     static let good = Color(light: 0x0ca30c, dark: 0x0ca30c)
     static let warning = Color(light: 0xfab219, dark: 0xfab219)
