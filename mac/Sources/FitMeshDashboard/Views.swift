@@ -1,3 +1,4 @@
+import AppKit
 import Charts
 import SwiftUI
 
@@ -11,14 +12,17 @@ struct ContentView: View {
                 Section("Devices") {
                     ForEach(store.devices) { d in
                         HStack(spacing: 8) {
-                            Image(systemName: d.enabled ? "checkmark.circle.fill" : "pause.circle.fill")
-                                .foregroundStyle(d.enabled ? Palette.good : Palette.warning)
+                            Image(systemName: d.health.symbol).foregroundStyle(d.health.color)
+                                .accessibilityLabel(d.health.title)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(d.label)
-                                Text("…\(d.suffix)").font(.caption).foregroundStyle(.secondary).monospaced()
+                                Text(d.status.heartbeat.map { "…\(d.suffix) · \($0.formatted(.relative(presentation: .named)))" } ?? "…\(d.suffix)")
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
+                        .padding(.vertical, 2)
                         .tag(d.id)
+                        .contextMenu { Button("Copy UID") { copy(d.id) } }
                     }
                 }
                 if !store.pending.isEmpty {
@@ -27,6 +31,7 @@ struct ContentView: View {
                             Label("…\(uid.suffix(8))", systemImage: "hourglass")
                                 .monospaced().foregroundStyle(.secondary)
                                 .help("Full UID: \(uid)\nCreate devices/\(uid) in the Firebase console to approve.")
+                                .contextMenu { Button("Copy UID") { copy(uid) } }
                         }
                     }
                 }
@@ -57,6 +62,18 @@ struct ContentView: View {
         .onChange(of: store.devices.map(\.id)) { _, ids in
             if selection == nil || !ids.contains(selection!) { selection = ids.first }
         }
+        .task {
+            // Auto-refresh every 5 minutes while the window is open.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                await store.refresh()
+            }
+        }
+    }
+
+    private func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 }
 
@@ -66,8 +83,14 @@ struct DeviceDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(device.label).font(.title.bold())
+                HStack(alignment: .center, spacing: 12) {
+                    Text(device.label).font(.largeTitle.bold())
+                    Label(device.health.title, systemImage: device.health.symbol)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(device.health.color)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(device.health.color.opacity(0.12), in: Capsule())
+                    Spacer()
                     Text(device.id).font(.caption).monospaced().foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 StatusTiles(device: device)
@@ -93,7 +116,13 @@ struct StatusTiles: View {
                 StatusLabel(ok: device.enabled, okText: "On", badText: "Paused", badIcon: "pause.circle.fill", badColor: Palette.warning)
             } detail: { Text(device.metrics.joined(separator: " · ")) }
             Tile(title: "Last upload") { Text(relative(s.lastSuccessfulUpload)) } detail: { Text(absolute(s.lastSuccessfulUpload)) }
-            Tile(title: "Heartbeat") { Text(relative(s.heartbeat)) } detail: {
+            Tile(title: "Heartbeat") {
+                if case .stale = device.health {
+                    Label(relative(s.heartbeat), systemImage: "clock.badge.exclamationmark.fill").foregroundStyle(Palette.warning)
+                } else {
+                    Text(relative(s.heartbeat))
+                }
+            } detail: {
                 Text("\(s.trigger ?? "—") · v\(s.version ?? "?") · HC \(s.hcStatus ?? "?")")
             }
             Tile(title: "Last problem") {

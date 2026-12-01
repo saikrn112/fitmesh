@@ -159,3 +159,39 @@ func formatHM(_ minutes: Double) -> String {
     let m = Int(minutes.rounded())
     return "\(m / 60)h \(String(format: "%02d", m % 60))m"
 }
+
+/// Operator-facing health of one device. Stale = no heartbeat for `staleAfter`; periodic sync is
+/// every ~30 min but Android may defer it, so the threshold is deliberately loose.
+enum DeviceHealth {
+    static let staleAfter: TimeInterval = 3 * 3600
+    case ok, stale(Date?), problem(String), paused
+
+    var symbol: String {
+        switch self {
+        case .ok: "checkmark.circle.fill"; case .stale: "clock.badge.exclamationmark.fill"
+        case .problem: "exclamationmark.triangle.fill"; case .paused: "pause.circle.fill"
+        }
+    }
+    var color: Color {
+        switch self {
+        case .ok: Palette.good; case .stale, .paused: Palette.warning; case .problem: Palette.critical
+        }
+    }
+    var title: String {
+        switch self {
+        case .ok: "Healthy"
+        case .stale(let d): d.map { "Stale · last heard \($0.formatted(.relative(presentation: .named)))" } ?? "Never synced"
+        case .problem(let code): code
+        case .paused: "Paused"
+        }
+    }
+}
+
+extension DeviceData {
+    var health: DeviceHealth {
+        if !enabled { return .paused }
+        if let e = status.lastError { return .problem(e) }
+        guard let hb = status.heartbeat, Date().timeIntervalSince(hb) < DeviceHealth.staleAfter else { return .stale(status.heartbeat) }
+        return .ok
+    }
+}
