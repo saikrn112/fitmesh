@@ -1,37 +1,26 @@
-# Security, privacy, and operations
+# FitMesh — Security, privacy and operations
 
 **Status:** Proposed · **Updated:** 2026-11-30
 
-## Data protection
-
-- Collect only steps, sleep, and the minimal identity and operational data needed; request read-only scopes. Do not expand to heart rate, location, medication, or other categories without a separate product decision and consent.
-- TLS everywhere; managed encrypted storage and encrypted backups. Encrypt refresh tokens with envelope encryption using a managed KMS, per-environment keys and restricted service identities. Define rotation, recovery and incident procedures before production. Never store credentials or personal health records in source code, fixtures, analytics, logs, crash reports, or notifications.
-- Enforce profile-level authorization on every request and every background job. Default deny. Separate production and test accounts, credentials, databases, secrets and environments. Use synthetic fixtures by default.
-- Consent is explicit, informed, specific and revocable. Provide an accessible mechanism to remove a viewer and revoke the Google authorization. Revocation and data deletion are separate actions: explain what each does. On deletion request, stop jobs, delete credentials and profile data, purge or expire backups on a documented schedule, and retain only minimal non-health audit evidence where justified. Define retention with the family before launch; do not invent a policy as a legal requirement.
-- Treat private health information as sensitive regardless of whether a particular health regulation applies. Verify Google's applicable user-data and restricted-scope policies before release. Avoid claiming compliance without assessment.
+Collect only steps, sleep and minimal device diagnostics initially. Participant consent must be explicit, informed, revocable and separate from operator approval. Provide local stop sharing and local permission instructions; remote enable cannot override denial. Explain operator access, retention, cross-border cloud storage and deletion. Do not claim regulatory compliance. Verify Google Play Health Connect/data safety and Firebase policies before handling real data.
 
 ## Threats and controls
-
-| Threat | Primary controls |
+| Threat | Control |
 | --- | --- |
-| Wrong viewer or parent accesses a profile | Strong authentication, explicit grants, server-side checks, isolation tests, audit events |
-| OAuth callback or token theft | PKCE, state binding, exact redirects, secure sessions, encrypted token storage, least privilege, token redaction |
-| Lost or changed data | Durable DB, idempotent ingestion, checkpoints after commit, tested backups and recovery |
-| Misleading freshness | Separate fetch and data timestamps, explicit unknown states, local time zones, no connection inference |
-| Duplicate or missed alerts | Durable dedupe keys, stateful evaluation, retry tracking, quiet hours and alert center |
-| Unauthorized operator access | Separate identities, least privilege, access logging, no real data in logs, reviewed access |
-| Compromised dependency or CI | Lockfiles, dependency review/scanning, least-privilege CI, isolated secrets, no production data in CI |
+| Anyone installs APK | Anonymous UID is untrusted; pending registration only, no health upload until admin approves verified installation |
+| Device impersonation or cross-device access | Firebase Auth SDK, exact UID path checks, admin-only approval/config, default-deny Security Rules |
+| Fake admin | Explicit admin UID allowlist managed outside client-writable docs, Google account MFA, no embedded admin keys |
+| Pending registration abuse | Minimal bounded schema, no sensitive fields, App Check where supported, monitor quota; App Check is not authorization |
+| Lost phone / reinstall | Disable approval immediately, revoke access; new installation requires approval, no implicit identity recovery |
+| Data loss / duplication | Room outbox, deterministic IDs, atomic checkpoints, reconciliation, test restore and retention |
+| Misleading status | Server heartbeat time separate from local read/upload and metric freshness; unknown upstream status |
+| Leakage | TLS, managed encryption, protected local storage, no health data/tokens in source, telemetry, push, screenshots or fixtures |
+| Bad update | Play signing, staged test, version compatibility and rollback plan via newer fixed release |
 
-## Operating model
+Use separate Firebase test/prod projects; emulator rules tests for unapproved, approved, disabled, other UID, admin and invalid payload. Never permit broad authenticated reads/writes. Do not ship service account secrets. Require verified approval even if App Check succeeds. Limit cached sensitive data, disable inappropriate Android backups, clear local records on stop/revoke as agreed. Firestore offline writes may queue; server rules must reject after revocation. Distinguish pause, revoke and deletion; recursively delete subcollections and expire backups under agreed policy, retaining minimal non-health audit evidence. Verify deletion and backup restoration; document free-tier limitations and export/restore costs.
 
-Dashboard and alerts distinguish authorization revoked, provider error, no recent data, and unknown. Track job age, failures, last successful fetch, oldest unprocessed job, queue lag, API error rates and notification delivery outcome without including health measurements or identifying parents in telemetry labels. Use opaque IDs and minimize retention of operational metadata. Health endpoints are not appropriate for public unauthenticated monitoring.
+## Operations
+Dashboard surfaces missing permissions, missing heartbeat, stale source data, auth/approval problems, pending uploads, app version and applied config. No claim of exact Bluetooth or watch battery unless verified. Runbooks: permission regrant, upstream Fitbit sync, network/OS restrictions, reinstall and reenroll, revoked device, stale config, quota exhaustion, Play update failure and incident response. Monitor usage against quotas; do not enable paid services without explicit decision. Protect administrator account; revoke affected grants after compromise. No notification with health values by default. Phase 1 status is checked on dashboard open; push/scheduled monitoring is deferred and not guaranteed. Not emergency monitoring.
 
-Define runbooks for: OAuth reauthorization, Google API outage/rate limits, delayed sync, dead-letter replay, token key rotation, access revocation/deletion, backup restore, and suspected compromise. An incident must identify affected accounts, revoke compromised tokens, rotate keys and notify affected people as appropriate. Backups and restore must be tested; document retention, recovery point and recovery time targets after choosing infrastructure.
-
-## Alert handling
-
-Alert state moves from inactive to pending to active to resolved, with a dedupe key per profile and condition. Distinguish detection, queued notification, provider acceptance, and confirmed delivery where available; never call an accepted message delivered without proof. Failure to deliver keeps an in-app alert visible and retries with a cap. Quiet hours and escalation are configurable in parent time zone; do not bypass quiet hours for presumed emergencies. A dashboard cannot alert anyone if the entire backend is down without an independent external monitor.
-
-## Release checklist
-
-Before handling real data: complete threat review, approve hosting and retention, validate consent and restricted-scope requirements, test tenant isolation, test backup restore and deletion including backups, ensure tokens and logs are redacted, verify rate limiting and incident contacts, and exercise the full authorization/revocation and outage recovery flows. Track unresolved findings rather than implying that this document implements these controls.
+## Release gate
+Test least privilege, consent and deletion, actual background permissions, offline/reboot/force-stop, update persistence, data accuracy, and unattended operation before parents travel. Confirm retention and regions with participants. Use synthetic data until controls pass.
