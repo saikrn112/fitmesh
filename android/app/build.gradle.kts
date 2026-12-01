@@ -44,9 +44,13 @@ android {
         // Synthetic-data developer tools are opt-in: ./gradlew -Pfitmesh.devtools=true (scripts: FITMESH_DEVTOOLS=1).
         // Default debug builds are participant-safe: no developer card, no Health Connect WRITE permissions.
         val devTools = (project.findProperty("fitmesh.devtools") as String?) == "true"
-        getByName("debug") { buildConfigField("boolean", "DEV_TOOLS", devTools.toString()) }
+        getByName("debug") {
+            buildConfigField("boolean", "DEV_TOOLS", devTools.toString())
+            buildConfigField("boolean", "SELF_UPDATE", "true") // sideloaded builds update themselves
+        }
         getByName("release") {
             buildConfigField("boolean", "DEV_TOOLS", "false")
+            buildConfigField("boolean", "SELF_UPDATE", "false") // Play updates it
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         if (devTools) sourceSets.getByName("debug").manifest.srcFile("src/devtools/AndroidManifest.xml")

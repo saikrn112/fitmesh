@@ -40,10 +40,11 @@ internal object Updater {
     data class Release(val versionCode: Int, val versionName: String, val sha256: String)
 
     private fun updatesDir(ctx: Context) = File(ctx.filesDir, "updates").apply { mkdirs() }
-    fun readyApk(ctx: Context): File? = updatesDir(ctx).listFiles()?.firstOrNull { it.name.endsWith(".apk") && it.name.contains(".verified.") }
+    fun readyApk(ctx: Context): File? = if (!BuildConfig.SELF_UPDATE) null else updatesDir(ctx).listFiles()?.firstOrNull { it.name.endsWith(".apk") && it.name.contains(".verified.") }
 
     /** Background entry point (from the sync). Never throws. */
     suspend fun checkAndPrepare(ctx: Context, force: Boolean = false) {
+        if (!BuildConfig.SELF_UPDATE) return // Play build: the store updates the app
         val prefs = consent(ctx)
         val now = System.currentTimeMillis()
         if (!force && now - prefs.getLong("lastUpdateCheck", 0) < CHECK_EVERY_MS) return

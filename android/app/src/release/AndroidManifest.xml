@@ -1,0 +1,5 @@
+<!-- Release = Google Play build. Play policy forbids self-updating outside Play, so the store build
+     drops the install permission and the in-app updater stays off (BuildConfig.SELF_UPDATE=false). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove"/>
+</manifest>
