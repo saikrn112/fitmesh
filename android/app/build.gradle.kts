@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("com.google.gms.google-services")
 }
+// versionCode rises with every commit so a newer APK always installs over an older one in place.
+val gitCommitCount: Int = try {
+    ProcessBuilder("git", "rev-list", "--count", "HEAD").directory(rootDir).start()
+        .inputStream.bufferedReader().readText().trim().toInt()
+} catch (e: Exception) { 1 }
+
 android {
     namespace = "org.fitmesh.app"
     compileSdk = 36
@@ -10,8 +16,8 @@ android {
         applicationId = "org.fitmesh.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = gitCommitCount
+        versionName = "0.2.0"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

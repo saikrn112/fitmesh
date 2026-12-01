@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(Store.self) private var store
     @State private var selection: String?
     @State private var approving: String?
+    @State private var addingPhone = false
 
     var body: some View {
         NavigationSplitView {
@@ -62,7 +63,12 @@ struct ContentView: View {
         .sheet(item: Binding(get: { approving.map(PendingID.init) }, set: { approving = $0?.id })) { p in
             ApproveSheet(uid: p.id)
         }
+        .sheet(isPresented: $addingPhone) { AddPhoneSheet() }
         .toolbar {
+            ToolbarItem {
+                Button { addingPhone = true } label: { Label("Add phone", systemImage: "plus") }
+                    .help("Add a family member's phone")
+            }
             ToolbarItem {
                 if store.loading { ProgressView().controlSize(.small) }
             }
@@ -264,13 +270,13 @@ struct StatusTiles: View {
                 Text("\(s.trigger ?? "—") · v\(s.version ?? "?") · HC \(s.hcStatus ?? "?")")
             }
             Tile(title: "Last problem") {
-                if let e = s.lastError {
+                if let e = s.lastError, e != "NOT_APPROVED" || !device.enabled {
                     StatusLabel(ok: false, okText: "", badText: e, badIcon: "exclamationmark.triangle.fill", badColor: Palette.critical)
                 } else {
                     StatusLabel(ok: true, okText: "None", badText: "", badIcon: "", badColor: .clear)
                 }
             } detail: { Text(s.lastError != nil ? absolute(s.lastErrorAt) : " ") }
-            Tile(title: "Permissions") {
+            Tile(title: preApproval ? "Permissions (before approval)" : "Permissions") {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack { perm("Steps", s.steps); perm("Sleep", s.sleep) }
                     HStack { perm("Background", s.background); perm("History", s.history) }
@@ -279,9 +285,12 @@ struct StatusTiles: View {
         }
     }
 
+    /// The phone's last report is from before approval, so its permission flags may be outdated.
+    private var preApproval: Bool { device.enabled && s.lastError == "NOT_APPROVED" }
+
     private func perm(_ name: String, _ on: Bool) -> some View {
         Label(name, systemImage: on ? "checkmark" : "xmark")
-            .foregroundStyle(on ? Color.primary : Palette.critical)
+            .foregroundStyle(on ? Color.primary : (preApproval ? Color.secondary : Palette.critical))
     }
     private func relative(_ d: Date?) -> String { d.map { $0.formatted(.relative(presentation: .named)) } ?? "never" }
     private func absolute(_ d: Date?) -> String { d.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "—" }

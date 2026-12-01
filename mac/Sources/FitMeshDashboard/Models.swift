@@ -164,17 +164,19 @@ func formatHM(_ minutes: Double) -> String {
 /// every ~30 min but Android may defer it, so the threshold is deliberately loose.
 enum DeviceHealth {
     static let staleAfter: TimeInterval = 3 * 3600
-    case ok, stale(Date?), problem(String), paused
+    case ok, stale(Date?), problem(String), paused, awaitingFirstSync
 
     var symbol: String {
         switch self {
         case .ok: "checkmark.circle.fill"; case .stale: "clock.badge.exclamationmark.fill"
         case .problem: "exclamationmark.triangle.fill"; case .paused: "pause.circle.fill"
+        case .awaitingFirstSync: "hourglass.circle.fill"
         }
     }
     var color: Color {
         switch self {
         case .ok: Palette.good; case .stale, .paused: Palette.warning; case .problem: Palette.critical
+        case .awaitingFirstSync: Palette.sleepLight
         }
     }
     var title: String {
@@ -183,6 +185,7 @@ enum DeviceHealth {
         case .stale(let d): d.map { "Stale · last heard \($0.formatted(.relative(presentation: .named)))" } ?? "Never synced"
         case .problem(let code): code
         case .paused: "Paused"
+        case .awaitingFirstSync: "Approved · waiting for first sync"
         }
     }
 }
@@ -190,6 +193,8 @@ enum DeviceHealth {
 extension DeviceData {
     var health: DeviceHealth {
         if !enabled { return .paused }
+        // The phone's last report predates approval: not an error, just no sync since.
+        if status.lastError == "NOT_APPROVED" { return status.lastSuccessfulUpload == nil ? .awaitingFirstSync : .stale(status.heartbeat) }
         if let e = status.lastError { return .problem(e) }
         guard let hb = status.heartbeat, Date().timeIntervalSince(hb) < DeviceHealth.staleAfter else { return .stale(status.heartbeat) }
         return .ok

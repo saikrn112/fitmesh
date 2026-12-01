@@ -14,6 +14,7 @@
 #      show an "unidentified developer" prompt on first open (right-click → Open).
 #   3. ad-hoc ("-").
 set -euo pipefail
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 
 MAC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="$(cd "$MAC/.." && pwd)"
@@ -46,6 +47,17 @@ cp "$BIN" "$APP/Contents/MacOS/FitMesh"
 ICON_TMP="$MAC/.build/icon"
 swift "$MAC/scripts/make_icon.swift" "$ICON_TMP" >/dev/null
 iconutil -c icns "$ICON_TMP/FitMesh.iconset" -o "$APP/Contents/Resources/FitMesh.icns"
+
+# Bundle the participant-safe Android APK so "Add a phone…" can hand it out from any Mac.
+APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
+if [ "${FITMESH_SKIP_APK:-0}" != "1" ]; then
+  FITMESH_DEVTOOLS=0 "$ROOT/scripts/build.sh" >/dev/null
+  if "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" 2>/dev/null | grep -qE "WRITE_(STEPS|SLEEP)"; then
+    echo "refusing to bundle an APK with Health Connect WRITE permissions (dev tools build)" >&2; exit 1
+  fi
+  cp "$APK" "$APP/Contents/Resources/FitMesh.apk"
+  echo "Bundled Android app: $(du -h "$APK" | cut -f1)"
+fi
 
 xml() { python3 -c 'import sys,html; print(html.escape(sys.argv[1]))' "$1"; }
 cat > "$APP/Contents/Info.plist" <<PLIST

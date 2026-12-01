@@ -243,6 +243,11 @@ class MainActivity : ComponentActivity() {
             show(grant, grantHint, visible = client != null && missing)
             show(syncButton, visible = approval == Approval.APPROVED && client != null)
             schedule()
+            // Just approved and never synced: sync right away instead of waiting for the background run.
+            if (approval == Approval.APPROVED && client != null && STEPS in granted && last == 0L && !syncing) {
+                Log.i(TAG, "first sync after approval")
+                syncNow()
+            }
         } catch (e: Exception) {
             Log.w(TAG, "refresh failed type=${e.javaClass.simpleName}")
             setStatus("⚠", R.color.critical, R.string.status_failed, R.string.status_failed_detail)
