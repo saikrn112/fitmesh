@@ -29,6 +29,7 @@ All live in `scripts/`, use `set -euo pipefail` and target exactly one device.
 | `logs.sh [N]` | Last N lines of `adb logcat --pid=<app pid> -d`, tag `FitMesh` only. Never full device logs. |
 | `hc_status.sh` | Brings the app to the front and prints its `hc_status` line: HC SDK status and permission booleans, plus approval. |
 | `sync_now.sh` | Debug builds only: starts `MainActivity` with extra `org.fitmesh.app.debug.SYNC_NOW`, which runs the manual (foreground) sync, then waits for `sync ok` / `sync error code=...`. |
+| `fake_data.sh seed\|clear` | Debug builds, **developer phones only**: writes 7 days of obviously synthetic steps (1000, 1111, …) and sleep (23:00–07:00) into Health Connect, or deletes them. Uses fixed client record IDs, so only these records are removed. The app also has DEBUG buttons for the same thing. |
 | `loop.sh` | build → install → launch → wait → hc status + log summary. |
 | `test_rules.sh` | Firestore rules tests on the local emulator (`firebase-tools` via npx, project `demo-fitmesh`). |
 

@@ -30,6 +30,8 @@ internal fun consent(c: android.content.Context) = c.getSharedPreferences("fitme
 
 /** Debug builds only: `adb shell am start -n org.fitmesh.app/.MainActivity --ez $EXTRA_SYNC_NOW true`. */
 internal const val EXTRA_SYNC_NOW = "org.fitmesh.app.debug.SYNC_NOW"
+/** Debug builds only: `--es org.fitmesh.app.debug.SYNTHETIC seed|clear` writes/deletes synthetic HC records. */
+internal const val EXTRA_SYNTHETIC = "org.fitmesh.app.debug.SYNTHETIC"
 
 private val FRIENDLY = mapOf(
     "NOT_APPROVED" to "Waiting for approval",
@@ -68,6 +70,7 @@ class MainActivity : ComponentActivity() {
             val permissions = metrics.toMutableSet()
             if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(BG)
             if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(HISTORY)
+            if (BuildConfig.DEBUG) permissions.addAll(DebugData.writePermissions)
             request.launch(permissions)
         }
         button("Sync now") { syncNow() }
@@ -76,6 +79,10 @@ class MainActivity : ComponentActivity() {
             WorkManager.getInstance(this).cancelAllWorkByTag("fitmesh")
             FirebaseAuth.getInstance().signOut()
             refresh()
+        }
+        if (BuildConfig.DEBUG) {
+            button("DEBUG: write synthetic test data") { synthetic("seed") }
+            button("DEBUG: delete synthetic test data") { synthetic("clear") }
         }
         setContentView(layout)
         refresh()
@@ -93,10 +100,29 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDebugIntent(intent: Intent?) {
-        if (BuildConfig.DEBUG && intent?.getBooleanExtra(EXTRA_SYNC_NOW, false) == true) {
+        if (!BuildConfig.DEBUG || intent == null) return
+        intent.getStringExtra(EXTRA_SYNTHETIC)?.let { op ->
+            intent.removeExtra(EXTRA_SYNTHETIC)
+            Log.i(TAG, "debug synthetic requested op=$op")
+            synthetic(op)
+        }
+        if (intent.getBooleanExtra(EXTRA_SYNC_NOW, false)) {
             intent.removeExtra(EXTRA_SYNC_NOW)
             Log.i(TAG, "debug sync requested")
             syncNow()
+        }
+    }
+
+    private fun synthetic(op: String) {
+        if (!BuildConfig.DEBUG) return
+        if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) { Log.w(TAG, "debug synthetic $op error code=HC_UNAVAILABLE"); return }
+        lifecycleScope.launch {
+            val code = when (op) {
+                "seed" -> DebugData.seed(this@MainActivity)
+                "clear" -> DebugData.clear(this@MainActivity)
+                else -> "UNKNOWN_OP"
+            }
+            Toast.makeText(this@MainActivity, "Synthetic $op: " + (code ?: "done"), Toast.LENGTH_SHORT).show()
         }
     }
 
