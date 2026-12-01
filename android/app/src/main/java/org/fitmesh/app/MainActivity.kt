@@ -48,6 +48,7 @@ private val FRIENDLY = mapOf(
     "NETWORK_TIMEOUT" to "No internet connection. It will try again automatically.",
     "NETWORK_UNAVAILABLE" to "No internet connection. It will try again automatically.",
     "UPLOAD_FAILED" to "Upload didn't finish. It will try again automatically.",
+    "QUOTA_EXCEEDED" to "The family project is busy today. It will catch up automatically.",
 )
 
 private enum class Approval { APPROVED, PENDING, UNKNOWN }
@@ -124,6 +125,7 @@ class MainActivity : ComponentActivity() {
             .setPositiveButton(R.string.stop_confirm_yes) { _, _ ->
                 // A restart signs in as a new identity, so its history must be backfilled again.
                 consent(this).edit().putBoolean("allowed", false).remove("backfillOldest").remove("lastSuccessMillis").commit()
+                getSharedPreferences("fitmesh-uploads", 0).edit().clear().apply()
                 WorkManager.getInstance(this).cancelAllWorkByTag("fitmesh")
                 FirebaseAuth.getInstance().signOut()
                 Log.i(TAG, "sharing stopped by user")

@@ -100,6 +100,7 @@ internal object Sync {
             when (e.code) {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED -> "FIRESTORE_DENIED"
                 FirebaseFirestoreException.Code.UNAVAILABLE -> "NETWORK_UNAVAILABLE"
+                FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED -> "QUOTA_EXCEEDED"
                 else -> "UPLOAD_FAILED"
             }
         } catch (e: Exception) { Log.w(TAG, "unexpected exception type=${e.javaClass.simpleName}"); "UNEXPECTED" }
@@ -191,16 +192,20 @@ internal object Sync {
             } while (page != null)
         }
 
+        var skipped = 0
+        pendingHashes.clear() // drop markers from a previous attempt that failed mid-way
         for ((date, count) in steps) {
             if (!prefs.getBoolean("allowed", false)) { Log.i(TAG, "sync stopped: consent withdrawn"); return null }
-            device.collection("steps").document(date.toString()).set(mapOf(
-                "date" to date.toString(), "zone" to zone.id, "count" to count, "fetchedAt" to FieldValue.serverTimestamp(),
-            )).await()
+            val content = mapOf("date" to date.toString(), "zone" to zone.id, "count" to count)
+            if (unchanged(ctx, "steps/$date", content)) { skipped++; continue }
+            device.collection("steps").document(date.toString()).set(content + ("fetchedAt" to FieldValue.serverTimestamp())).await()
         }
         for (record in sleep) {
             if (!prefs.getBoolean("allowed", false)) { Log.i(TAG, "sync stopped: consent withdrawn"); return null }
+            if (unchanged(ctx, "sleep/${sleepKey(record)}", sleepContent(record))) { skipped++; continue }
             writeSleep(device, record).await()
         }
+        commitHashes(ctx)
 
         val done = mutableMapOf<String, Any>(
             "lastSuccessfulUpload" to FieldValue.serverTimestamp(),
@@ -214,7 +219,7 @@ internal object Sync {
         }
         status.set(done, SetOptions.merge()).await()
         // Counts only; never log health values.
-        Log.i(TAG, "sync ok trigger=$trigger stepsDocs=${steps.size} sleepDocs=${sleep.size} partial=$missing")
+        Log.i(TAG, "sync ok trigger=$trigger stepsDocs=${steps.size} sleepDocs=${sleep.size} unchangedSkipped=$skipped partial=$missing")
 
         // History backfill, after the recent data is safely up. Never fails the sync: an interrupted
         // chunk is simply retried next run (the checkpoint only advances after its writes land).
@@ -229,17 +234,36 @@ internal object Sync {
         return if (missing) "PERMISSION_MISSING" else null
     }
 
+    /** Skips uploads whose content hasn't changed since the last successful write (saves quota). */
+    private fun unchanged(ctx: Context, path: String, content: Map<String, Any?>): Boolean {
+        val hash = MessageDigest.getInstance("SHA-256").digest(content.toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(24)
+        val store = ctx.getSharedPreferences("fitmesh-uploads", 0)
+        if (store.getString(path, null) == hash) return true
+        pendingHashes[path] = hash
+        return false
+    }
+    private val pendingHashes = mutableMapOf<String, String>()
+    private fun commitHashes(ctx: Context) {
+        if (pendingHashes.isEmpty()) return
+        ctx.getSharedPreferences("fitmesh-uploads", 0).edit().apply { pendingHashes.forEach { (k, v) -> putString(k, v) } }.apply()
+        pendingHashes.clear()
+    }
+
+    private fun sleepContent(record: SleepSessionRecord): Map<String, Any?> = mapOf(
+        "start" to record.startTime.toString(),
+        "end" to record.endTime.toString(),
+        "source" to record.metadata.dataOrigin.packageName,
+        "stages" to record.stages.map { mapOf("start" to it.startTime.toString(), "end" to it.endTime.toString(), "type" to it.stage, "stage" to stageName(it.stage)) },
+    )
+
+    private fun sleepKey(record: SleepSessionRecord) = MessageDigest.getInstance("SHA-256")
+        .digest((record.metadata.dataOrigin.packageName + ":" + record.metadata.id).toByteArray())
+        .joinToString("") { "%02x".format(it) }
+
     private fun writeSleep(device: DocumentReference, record: SleepSessionRecord): Task<Void> {
-        val key = MessageDigest.getInstance("SHA-256")
-            .digest((record.metadata.dataOrigin.packageName + ":" + record.metadata.id).toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        return device.collection("sleep").document(key).set(mapOf(
-            "start" to record.startTime.toString(),
-            "end" to record.endTime.toString(),
-            "source" to record.metadata.dataOrigin.packageName,
-            "stages" to record.stages.map { mapOf("start" to it.startTime.toString(), "end" to it.endTime.toString(), "type" to it.stage, "stage" to stageName(it.stage)) },
-            "fetchedAt" to FieldValue.serverTimestamp(),
-        ))
+        return device.collection("sleep").document(sleepKey(record))
+            .set(sleepContent(record) + ("fetchedAt" to FieldValue.serverTimestamp()))
     }
 
     /**
