@@ -13,7 +13,7 @@ enum FirestoreError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .token(let detail):
-            return "Couldn't get a gcloud access token. Run `gcloud auth login` in Terminal, then refresh.\n\(detail)"
+            return "Couldn't get a gcloud access token.\n\(detail)\nIf you're signed out, run `gcloud auth login` in Terminal, then refresh (⌘R)."
         case .http(let code, let body):
             return "Firestore returned HTTP \(code).\n\(body)"
         case .badResponse:
@@ -35,13 +35,37 @@ struct FirestoreClient {
         "https://firestore.googleapis.com/v1/projects/\(project)/databases/(default)/documents"
     }
 
-    /// Runs `gcloud auth print-access-token` through a login shell, because GUI apps don't
-    /// inherit the Terminal PATH (Homebrew's gcloud lives in /opt/homebrew/bin).
+    /// Where gcloud usually lives. GUI apps don't inherit the Terminal PATH, so we look it up
+    /// ourselves (or use the path set in Settings) instead of relying on a shell profile.
+    static func gcloudPath() -> String? {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.path
+        let candidates = [
+            UserDefaults.standard.string(forKey: "gcloudPath"),
+            "/opt/homebrew/bin/gcloud",
+            "/usr/local/bin/gcloud",
+            "\(home)/google-cloud-sdk/bin/gcloud",
+            "/opt/homebrew/share/google-cloud-sdk/bin/gcloud",
+            "/usr/local/share/google-cloud-sdk/bin/gcloud",
+        ]
+        return candidates.compactMap { $0 }.filter { !$0.isEmpty }.first { fm.isExecutableFile(atPath: $0) }
+    }
+
+    /// `gcloud auth print-access-token`, run directly (no shell profile) with Homebrew's bin dirs on
+    /// PATH so gcloud finds a supported Python rather than macOS's built-in 3.9.
     static func accessToken() async throws -> String {
-        try await Task.detached(priority: .userInitiated) {
+        guard let gcloud = gcloudPath() else {
+            throw FirestoreError.token("gcloud not found. Install it (brew install --cask google-cloud-sdk) or set its path in Settings (⌘,).")
+        }
+        return try await Task.detached(priority: .userInitiated) {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            process.arguments = ["-lc", "gcloud auth print-access-token"]
+            process.executableURL = URL(fileURLWithPath: gcloud)
+            process.arguments = ["auth", "print-access-token"]
+            var env = ProcessInfo.processInfo.environment
+            let gcloudDir = (gcloud as NSString).deletingLastPathComponent
+            env["PATH"] = [gcloudDir, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", env["PATH"] ?? ""]
+                .filter { !$0.isEmpty }.joined(separator: ":")
+            process.environment = env
             let out = Pipe(), err = Pipe()
             process.standardOutput = out
             process.standardError = err
@@ -49,11 +73,8 @@ struct FirestoreClient {
             let outData = out.fileHandleForReading.readDataToEndOfFile()
             let errData = err.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            // A login shell may print profile noise first; the token is the last line.
-            let token = String(decoding: outData, as: UTF8.self)
-                .split(whereSeparator: \.isNewline).last.map(String.init)?
-                .trimmingCharacters(in: .whitespaces) ?? ""
-            guard process.terminationStatus == 0, token.hasPrefix("ya29.") || token.count > 40 else {
+            let token = String(decoding: outData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard process.terminationStatus == 0, !token.isEmpty, !token.contains(" ") else {
                 throw FirestoreError.token(String(String(decoding: errData, as: UTF8.self).suffix(300)))
             }
             return token

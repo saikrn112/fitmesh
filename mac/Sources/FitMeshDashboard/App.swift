@@ -35,6 +35,10 @@ struct SettingsView: View {
         @Bindable var store = store
         Form {
             TextField("Firebase project ID", text: $store.projectId)
+            TextField("gcloud path", text: Binding(
+                get: { UserDefaults.standard.string(forKey: "gcloudPath") ?? "" },
+                set: { UserDefaults.standard.set($0, forKey: "gcloudPath") }),
+                prompt: Text(FirestoreClient.gcloudPath() ?? "auto-detect"))
             Text("Data is read with your `gcloud` login (gcloud auth login). Read-only.")
                 .font(.caption).foregroundStyle(.secondary)
         }
