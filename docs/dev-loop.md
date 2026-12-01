@@ -72,6 +72,17 @@ Signing: Developer ID (notarized when `FITMESH_NOTARY_PROFILE` is set) > Apple D
 
 `NOT_APPROVED`, `HC_UNAVAILABLE`, `PERMISSION_MISSING`, `BG_PERMISSION_MISSING` (periodic run without background access), `FIRESTORE_DENIED`, `READ_FAILED`, `NETWORK_TIMEOUT`, `NETWORK_UNAVAILABLE`, `UPLOAD_FAILED`, `UNEXPECTED`. On-device only (no UID to write status): `AUTH_MISSING`.
 
+## Backing up secrets
+
+Git-ignored secrets (`google-services.json`, `mac/config.json`, `~/.android/debug.keystore`, the OAuth client file) go into one AES-256 encrypted disk image. You choose the password; keep it in your password manager.
+
+```bash
+scripts/backup_secrets.sh               # -> ~/Personal/important_docs/FitMesh/FitMesh-secrets-<date>.dmg
+scripts/restore_secrets.sh <file>.dmg   # on a new Mac, after cloning; never overwrites without --force
+```
+
+Re-run the backup whenever one of these files changes.
+
 ## Rules
 
 Never uninstall, clear app data, reboot, change device settings, touch other apps or grant permissions via adb. Never capture unrestricted logs, screenshots or UI dumps containing health data. Keep `google-services.json`, keystores, logs and screenshots out of Git.
