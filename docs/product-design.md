@@ -1,44 +1,24 @@
-# Product and experience design
+# FitMesh — Product and experience
 
-**Status:** Proposed for review · **Updated:** 2026-11-30
+**Status:** Proposed · **Updated:** 2026-11-30
 
-## Purpose and boundaries
+## Scope
+Phase 1 is Mom's phone and one operator dashboard. Fitbit/Google Health already writes steps and sleep into Health Connect after sleep write permission was enabled. This is an observed manual check, not proof of background collection. The goal is unattended collection across countries. Dad and other consenting participants use the identical Android build; no fixed names or device count.
 
-Help an adult family member in the USA see the numbers a consenting parent in India chooses to share: daily steps and sleep duration and stages. Make the age and origin of data visible. Fitbit Inspire 3 is the first target; phone model, Android version, and account details remain to be verified. Support separate parents and permission grants from the outset.
+## Setup
+Install from a private Google Play testing track and open once. Explain which data is shared, with whom, retention and how to stop. After affirmative consent, automatically authenticate anonymously and register a pending installation. Display a short installation-ID suffix so the operator can match it in person; this is not a pairing code or password. Operator signs into dashboard, verifies the installation and approves/names it. Grant steps, sleep and supported background-read permissions locally. Test sync. No participant login, email entry or daily app interaction; Play Store uses the phone's existing account. No health upload before consent AND approval.
 
-Do not generate scores, diagnoses, semantic interpretations, adherence judgments, or automated advice. Device-reported sleep stages are estimates. No steps record is not proof of zero steps; no sleep record is not proof the person did not sleep. Not an emergency monitoring system.
+## Participant app
+One simple status screen: pending/active/paused, installation suffix, permissions, last successful upload, sync now, recovery instructions and stop sharing. Large controls and plain language. No analytics in MVP. Never hide collection or override local consent.
 
-## Roles and consent
+## Dashboard
+Mobile-first static web app usable on iPhone Safari; operator Google sign-in. Device list supports pending approval, labels, revoke, pause, desired sync interval, bounded backfill and request sync. Each device shows app version, permission state, latest heartbeat, last successful read/upload and distinct steps/sleep freshness. Show desired versus applied config. No claim of Bluetooth failure unless directly observed. Display today's steps, latest sleep duration and available stages, 7/30-day histories, sessions/naps, provenance and timestamps. Missing is not zero; sleep stages are estimates. Use participant local timezone and preserve offsets/UTC. Avoid overlapping step sources and distinguish awake time from sleep. Accessible contrast and labels, no color-only statuses.
 
-- **Parent:** owner of their Google Health data; explicitly grants specific scopes, can revoke access and request deletion independently. No parent shares another parent's data.
-- **Family viewer:** invited and authenticated person with access only to explicitly shared profiles. The initial deployment may have one viewer, but do not use a shared Google account or password.
-- **Operator:** maintains infrastructure; administrative access is separate from health viewing. Operational logs must not expose health values or tokens.
+## Roadmap
+- Phase 1: Mom, steps/sleep, status and remote configuration.
+- Phase 2: Dad using same install/approval; validate other wearables through Health Connect.
+- Phase 3: fitness trends and individual operator-assigned exercise plans, participant view, sets/reps/duration and completion logs; explicit consent and safe limitations. No automatic medical prescriptions, diagnosis or claims of actual adherence from checkmarks.
+- Later: reminders, additional metrics with consent, independent family deployments using separate Firebase projects, optional push alerts. No SaaS or multi-family central service in MVP.
 
-Onboarding explains exactly which categories are collected, who can view them, retention, revocation, and how to get help. Parent signs in directly with Google using the system browser; never collect a Google password. Inform parent that revocation can stop future access and how to request deletion of already-stored data.
-
-## Core screens
-
-1. **Family overview:** one card per authorized parent, showing today's step count and local date, latest sleep duration and stage totals if available, last data timestamp, and an honest status. The displayed values are examples only in mockups and must never be shipped as real data.
-2. **Parent detail:** daily step totals with a 7-day/30-day numeric history; sleep sessions with start/end, total sleep, awake/light/deep/REM durations and a timeline if the provider supplies them. Support naps and multiple sessions. Tap a date to inspect values and source/update timestamps. Clearly flag unavailable, pending processing, partial, or stale data.
-3. **Connection details:** authorization status, last successful provider request, last available steps and sleep records, last successful application refresh, and any actionable recovery instructions. Show Bluetooth as unknown unless independently observed and sufficiently fresh.
-4. **Sharing and settings:** parent access and revoke/delete instructions, viewer access management, display time zones, configurable alerts and quiet hours, and account sign-out.
-
-Prefer a responsive mobile-first web app accessible in iPhone Safari; installing to the home screen is optional. Test current iOS notification support and installation/permission prerequisites before promising push. A persistent in-app alert center is required even if push delivery is unavailable. No remote notification should contain health values or medication names by default.
-
-## Data presentation rules
-
-- Default to the parent's IANA time zone, initially Asia/Kolkata if confirmed; show the date, zone, and units. Preserve UTC instant and original offset. Do not silently assign historical data to a new zone when a parent travels; timezone history and provider date semantics need validation.
-- Render daily steps from the provider's documented aggregation, without summing overlapping sources. Missing is a dash with an explanation; actual zero is shown only when the provider supplies a reliable zero.
-- Show all recorded sleep sessions; summarize a main sleep session only when the provider identifies one. Keep awake duration separate from time asleep; compute stage totals only from valid, non-overlapping segments and distinguish incomplete/unknown from zero. Do not assert that sleep stages add up to session duration.
-- Provide explicit loading, empty, partial, stale, authorization-required, provider-error, and offline views. A successful API request with no new records is not new health data.
-- Accessibility: responsive layout, text scaling, readable contrast, keyboard and screen-reader labels, not color alone for status; parent-facing setup uses large controls and plain language.
-
-## Alerts and future scope
-
-The first release supports configurable alerts for failed authorization, sustained provider errors, and absent new data, with separate activity/sleep rules, deduplication, recovery notifications and local quiet hours. Delivery must be opt-in, status must remain visible in-app, and no delivery should be described as guaranteed.
-
-Medication and water reminders, parent acknowledgement, native Android apps, direct Bluetooth detection, and Samsung integration are future work, not committed first-release behavior. If built later, a reminder acknowledgement only means “marked done”; it cannot prove ingestion. No monitoring should be marketed as medical care or emergency response.
-
-## Questions for review
-
-Which parent phone and Android version? Are Fitbit and Google Health accounts already migrated and synced? Which viewer identities and notification channels are preferred? What retention and alert thresholds do the parents accept? What should happen to previously shared data if a parent stops sharing? These choices are product decisions, not assumptions to encode silently.
+## Boundaries
+Not emergency monitoring. Missing data does not imply inactivity or illness. Revoke locally or remotely; explain stored-data deletion separately. Android permissions cannot be restored remotely. Play updates and background work are best-effort. Retention, thresholds, notification preferences and actual Android compatibility remain to be confirmed.
