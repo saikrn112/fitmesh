@@ -14,6 +14,8 @@ enum FirestoreError: LocalizedError {
         switch self {
         case .denied:
             return "This account isn't allowed to read FitMesh data."
+        case .http(429, _):
+            return "Firebase's free daily limit was reached. It resets at midnight Pacific time; phones catch up automatically afterwards."
         case .http(let code, let body):
             return "Firestore returned HTTP \(code).\n\(body)"
         case .badResponse:
@@ -69,6 +71,30 @@ struct FirestoreClient {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 403 || code == 401 { throw FirestoreError.denied }
         guard code == 200 else { throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self)) }
+    }
+
+    /// Structured query on a subcollection, e.g. steps where date >= X, or fetchedAt > T.
+    /// Billed per returned document (minimum one read), so the dashboard asks only for what changed.
+    func query(parent: String, collection: String, field: String, op: String, value: Fields) async throws -> [FirestoreDoc] {
+        guard let url = URL(string: "\(base)/\(parent):runQuery") else { throw FirestoreError.badResponse }
+        var request = URLRequest(url: url, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["structuredQuery": [
+            "from": [["collectionId": collection]],
+            "where": ["fieldFilter": ["field": ["fieldPath": field], "op": op, "value": value]],
+        ]])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 403 || code == 401 { throw FirestoreError.denied }
+        guard code == 200 else { throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self)) }
+        let rows = (try JSONSerialization.jsonObject(with: data) as? [Fields]) ?? []
+        return rows.compactMap { row in
+            guard let doc = row["document"] as? Fields, let name = doc["name"] as? String else { return nil }
+            return FirestoreDoc(id: String(name.split(separator: "/").last ?? ""),
+                                fields: Self.plainFields(doc["fields"] as? Fields ?? [:]))
+        }
     }
 
     func document(_ path: String) async throws -> Fields? {

@@ -84,6 +84,36 @@ final class Store {
         access = config == nil ? .unconfigured : .needsSignIn
     }
 
+    // Incremental cache (reads cost quota): per device, records by id, the newest fetchedAt seen,
+    // and the last upload time we already loaded data for.
+    private var stepCache: [String: [String: StepDay]] = [:]
+    private var sleepCache: [String: [String: Night]] = [:]
+    private var cursor: [String: Date] = [:]
+    private var loadedUpload: [String: Date] = [:]
+    private static let initialDays = 60
+
+    private static let isoFrac: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f
+    }()
+
+    private func merge(uid: String, steps: [FirestoreDoc], sleep: [FirestoreDoc]) {
+        var sc = stepCache[uid] ?? [:], nc = sleepCache[uid] ?? [:]
+        var newest = cursor[uid] ?? .distantPast
+        for d in steps {
+            guard let date = d.fields["date"] as? String, let day = ISO.day.date(from: date),
+                  let count = d.fields["count"] as? Int else { continue }
+            let fetched = ISO.date(d.fields["fetchedAt"])
+            sc[date] = StepDay(date: date, day: day, count: count, zone: d.fields["zone"] as? String ?? "", fetchedAt: fetched)
+            if let fetched, fetched > newest { newest = fetched }
+        }
+        for d in sleep {
+            if let n = Night(id: d.id, d.fields) { nc[d.id] = n }
+            if let fetched = ISO.date(d.fields["fetchedAt"]), fetched > newest { newest = fetched }
+        }
+        stepCache[uid] = sc; sleepCache[uid] = nc
+        if newest > .distantPast { cursor[uid] = newest }
+    }
+
     func refresh() async {
         guard let auth, let config else { access = .unconfigured; return }
         guard access != .signingIn else { return }
@@ -96,24 +126,36 @@ final class Store {
             var loaded: [DeviceData] = []
             for doc in try await client.list("devices") {
                 let uid = doc.id
-                async let status = client.document("devices/\(uid)/status/current")
-                async let steps = client.list("devices/\(uid)/steps")
-                async let sleep = client.list("devices/\(uid)/sleep")
-                let stepDays: [StepDay] = try await steps.compactMap { d in
-                    guard let date = d.fields["date"] as? String, let day = ISO.day.date(from: date),
-                          let count = d.fields["count"] as? Int else { return nil }
-                    return StepDay(date: date, day: day, count: count, zone: d.fields["zone"] as? String ?? "",
-                                   fetchedAt: ISO.date(d.fields["fetchedAt"]))
-                }.sorted { $0.date < $1.date }
-                let nights = try await sleep.compactMap { Night(id: $0.id, $0.fields) }.sorted { $0.end > $1.end }
+                let parent = "devices/\(uid)"
+                let status = DeviceStatus(try await client.document("\(parent)/status/current") ?? [:])
+                if let since = cursor[uid] {
+                    // Only after the phone reports a new upload, and only records written since.
+                    if let up = status.lastSuccessfulUpload, up > (loadedUpload[uid] ?? .distantPast) {
+                        let ts: Fields = ["timestampValue": Self.isoFrac.string(from: since)]
+                        async let s = client.query(parent: parent, collection: "steps", field: "fetchedAt", op: "GREATER_THAN", value: ts)
+                        async let n = client.query(parent: parent, collection: "sleep", field: "fetchedAt", op: "GREATER_THAN", value: ts)
+                        merge(uid: uid, steps: try await s, sleep: try await n)
+                        loadedUpload[uid] = up
+                    }
+                } else {
+                    // First load for this device: recent window only.
+                    let cutoff = Calendar.current.date(byAdding: .day, value: -Self.initialDays, to: Date())!
+                    async let s = client.query(parent: parent, collection: "steps", field: "date", op: "GREATER_THAN_OR_EQUAL",
+                                               value: ["stringValue": ISO.day.string(from: cutoff)])
+                    async let n = client.query(parent: parent, collection: "sleep", field: "end", op: "GREATER_THAN_OR_EQUAL",
+                                               value: ["stringValue": ISO8601DateFormatter().string(from: cutoff)])
+                    merge(uid: uid, steps: try await s, sleep: try await n)
+                    loadedUpload[uid] = status.lastSuccessfulUpload
+                    if cursor[uid] == nil { cursor[uid] = Date() } // no data yet: later uploads arrive incrementally
+                }
                 loaded.append(DeviceData(
                     id: uid,
                     label: doc.fields["label"] as? String ?? "Unlabelled",
                     enabled: doc.fields["enabled"] as? Bool ?? false,
                     metrics: doc.fields["metrics"] as? [String] ?? [],
-                    status: DeviceStatus(try await status ?? [:]),
-                    steps: stepDays,
-                    nights: nights))
+                    status: status,
+                    steps: (stepCache[uid] ?? [:]).values.sorted { $0.date < $1.date },
+                    nights: (sleepCache[uid] ?? [:]).values.sorted { $0.end > $1.end }))
             }
             let approved = Set(loaded.map(\.id))
             pending = try await client.list("enrollments").map(\.id).filter { !approved.contains($0) }
