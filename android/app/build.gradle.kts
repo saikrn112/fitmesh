@@ -27,7 +27,7 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = gitCommitCount
-        versionName = "0.2.0"
+        versionName = "0.2.$gitCommitCount"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }

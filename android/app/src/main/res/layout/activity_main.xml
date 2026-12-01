@@ -73,6 +73,9 @@
                 android:textColor="@color/text_secondary"/>
         </LinearLayout>
 
+        <Button android:id="@+id/installUpdate" style="@style/BigButton" android:visibility="gone"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/install_update"/>
+
         <Button android:id="@+id/syncNow" style="@style/BigButton" android:visibility="gone"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/sync_now"/>
 

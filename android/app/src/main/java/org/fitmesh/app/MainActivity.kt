@@ -1,6 +1,8 @@
 package org.fitmesh.app
 
+import android.Manifest
 import android.app.AlertDialog
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -56,6 +58,8 @@ private enum class Approval { APPROVED, PENDING, UNKNOWN }
 class MainActivity : ComponentActivity() {
     private var refreshJob: Job? = null
     private var syncing = false
+    private var installAfterPermission = false
+    private val notifPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     private val request = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { refresh() }
 
     private val consentCard by lazy { findViewById<LinearLayout>(R.id.consentCard) }
@@ -82,6 +86,7 @@ class MainActivity : ComponentActivity() {
         }
         grant.setOnClickListener { requestHealthPermissions() }
         syncButton.setOnClickListener { syncNow() }
+        findViewById<Button>(R.id.installUpdate).setOnClickListener { startUpdateInstall() }
         stopButton.setOnClickListener { confirmStop() }
         if (BuildConfig.DEV_TOOLS) {
             findViewById<View>(R.id.debugSection).visibility = View.VISIBLE
@@ -100,6 +105,26 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (refreshJob?.isActive != true) refresh()
+        // Back from "Install unknown apps": continue the update the user started.
+        if (installAfterPermission && packageManager.canRequestPackageInstalls()) { installAfterPermission = false; Updater.install(this) }
+        show(findViewById(R.id.installUpdate), visible = Updater.readyApk(this) != null)
+        lifecycleScope.launch { Updater.checkAndPrepare(this@MainActivity) }
+    }
+
+    private fun startUpdateInstall() {
+        if (Updater.readyApk(this) == null) return
+        if (!packageManager.canRequestPackageInstalls()) installAfterPermission = true
+        Updater.install(this)
+    }
+
+    /** Android 13+: notifications are how an unattended phone says "update ready". Ask once. */
+    private fun askNotificationsOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = consent(this)
+        if (prefs.getBoolean("askedNotifications", false)) return
+        prefs.edit().putBoolean("askedNotifications", true).apply()
+        notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun requestHealthPermissions() {
@@ -135,6 +160,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDebugIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(Updater.EXTRA_INSTALL, false) == true) {
+            intent.removeExtra(Updater.EXTRA_INSTALL)
+            startUpdateInstall()
+        }
         if (!BuildConfig.DEBUG || intent == null) return
         if (BuildConfig.DEV_TOOLS) intent.getStringExtra(EXTRA_SYNTHETIC)?.let { op ->
             intent.removeExtra(EXTRA_SYNTHETIC)
@@ -246,6 +275,7 @@ class MainActivity : ComponentActivity() {
             show(grant, grantHint, visible = client != null && missing)
             show(syncButton, visible = approval == Approval.APPROVED && client != null)
             schedule()
+            askNotificationsOnce()
             // Just approved and never synced: sync right away instead of waiting for the background run.
             if (approval == Approval.APPROVED && client != null && STEPS in granted && last == 0L && !syncing) {
                 Log.i(TAG, "first sync after approval")

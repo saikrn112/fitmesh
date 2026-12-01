@@ -30,6 +30,7 @@
     <string name="grant_hint">Turn on every switch on the next screen, then come back.</string>
 
     <string name="sync_now">Sync now</string>
+    <string name="install_update">Install update</string>
     <string name="syncing">Syncing…</string>
     <string name="sync_done">Synced</string>
     <string name="stop_sharing">Stop sharing</string>

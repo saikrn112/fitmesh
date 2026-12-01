@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val code = Sync.run(applicationContext, manual = false)
+        Updater.checkAndPrepare(applicationContext)
         return when {
             code == null || code !in RETRYABLE -> Result.success()
             runAttemptCount < 5 -> Result.retry()
