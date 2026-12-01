@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Back up FitMesh's git-ignored secrets into ONE AES-256 encrypted disk image.
-#   scripts/backup_secrets.sh [DEST_DIR]     (default: ~/Personal/important_docs/FitMesh, Drive-synced)
+#   scripts/backup_secrets.sh [DEST_DIR]     (default: ~/Personal/important_docs/apps/FitMesh, Drive-synced)
 # hdiutil asks YOU for the password (it's never stored by this script). Keep that password in
 # your password manager: without it the backup is unrecoverable.
 #
@@ -13,7 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-DEST="${1:-$HOME/Personal/important_docs/FitMesh}"
+DEST="${1:-$HOME/Personal/important_docs/apps/FitMesh}"
 STAMP="$(date +%Y%m%d-%H%M)"
 OUT="$DEST/FitMesh-secrets-$STAMP.dmg"
 
