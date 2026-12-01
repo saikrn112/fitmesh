@@ -1,34 +1,28 @@
-# Implementation and independent review plan
+# FitMesh — Implementation and review plan
 
-**Status:** Draft for review · **Updated:** 2026-11-30
+**Status:** Proposed · **Updated:** 2026-11-30
 
-## Milestones
+## Phase 1: Mom + operator dashboard
+1. Feasibility: verify phone/Android version, Fitbit steps and sleep stages in Health Connect, record source IDs, aggregation and historical/background permissions. Today sleep write permission was enabled and data appeared; test persistence.
+2. Foundation: create Firebase test project, enable anonymous and Google Auth, provision Firestore/Hosting, implement rules and emulator tests; bootstrap admin UID safely. No custom server.
+3. Minimal Android: consent, automatic pending UID registration, status screen, permission requests, WorkManager and Room outbox. No parent login or pairing code. Verify disabled/pending uploads rejected.
+4. Dashboard: Google sign-in, pending device approval/label, status, daily steps/sleep and 7/30-day trends, versioned config, pause/revoke and queued sync request. Deploy static web app.
+5. Reliability: deterministic writes, source changes/deletions, retry/backfill and stale detection. Test network outage, reboot, background restrictions, revoked permissions and token/device identity recovery.
+6. Distribution: Play private testing, opt in with existing Google account, enable auto-updates; test v1→v2 without touching phone if possible. Confirm policy/registration costs and release eligibility.
+7. Pilot: actual Mom phone for proposed 7–14 days, compare source data and dashboard, test remote recovery and identify unavoidable local steps. No remote reliance until verified.
 
-1. **Feasibility spike:** establish project and consent in a non-production environment, connect one consenting Fitbit/Google Health account, query steps and sleep, compare results with the source, and record field availability and time semantics. Verify access, Google review requirements and token behavior; no commitment to unattended production until proven.
-2. **Foundation:** choose hosting, identity and retention; create private repository and CI; implement schema, migrations, secrets handling, fake provider and tenant-aware authorization. Produce a minimal local development path without real credentials.
-3. **Ingestion:** implement OAuth and a provider adapter, durable sync, idempotence, backfill, checkpointing, retries, reconciliation and monitoring. Validate with synthetic and consented test data.
-4. **Dashboard:** implement responsive accessible family overview, history, sleep details and connection diagnostics with all empty, stale and error states. Establish time zone and aggregation behavior against actual provider responses.
-5. **Alerts and operations:** implement configurable conditions, durable dedupe, quiet hours, in-app alert center, a tested delivery channel, and runbooks. Verify whether iOS web push prerequisites are acceptable before depending on it.
-6. **Family pilot:** verify parent consent, viewer isolation, real watch sync, long-running authorization and recoveries before any remote reliance. Record actual limitations. Samsung/Health Connect, Android companion, medication and hydration are separate follow-on proposals.
+## Phase 2 and beyond
+Dad: install identical app, consent, grant permissions, approve/name new UID in dashboard; no code changes or new build. Test independent data and permissions; other wearables only if supported by Health Connect. Then exercise plans per person, completion tracking, fitness analytics, reminders and independently hosted family projects. No commercialization, native iOS or always-on backend for MVP.
 
-## Acceptance scenarios
+## Acceptance tests
+- Unknown install cannot upload/read health; approved device can write only own permitted records; non-admin cannot approve or modify config; disabled/revoked writes denied including queued offline writes.
+- Mom and synthetic second device isolated; same APK enrolls both. Reinstall generates pending identity and cannot overwrite old history.
+- Correct daily totals and sleep stage coverage, naps, midnight, timezone changes; no fabricated zero or double counting.
+- Offline queue survives restart, duplicate/retry/late correction/deletion converge; bounded backfill, cursor expiry recovery; actual upload acknowledgement distinct from read success.
+- Permission removed, Fitbit stops writing, phone offline, worker stopped and Firebase failure produce honest distinct status when observable. Remote request shows pending until acknowledgement; no promise of immediate execution.
+- Dashboard works on iPhone Safari; config applies next allowed run; local stop wins; deletion covers local and remote storage as agreed.
+- Play update preserves identity, permission state and queued data; report failure or manual intervention honestly. Verify 7–14 day pilot and expected quota use.
+- No real health data or credentials in repository/logs; independent rules review, synthetic fixtures, restore test and consent review before launch.
 
-- One parent grants and another denies consent; denied data cannot appear. A viewer without a grant cannot retrieve another parent's data by modifying a URL or ID.
-- Fitbit data arrives after an offline period; the last-known record remains labeled stale, then updates once fetched. A successful empty fetch advances request status, not the latest health-data timestamp.
-- Fitbit stops syncing but API requests still succeed: the UI shows no recent data and does not claim a Bluetooth failure. An API outage, expired token, and no new records each produce distinct states.
-- An incomplete or stage-free night shows available values and missing stage values without invented zeroes. Two sleep sessions and a sleep session across midnight display correctly. Daily totals avoid overlapping-source double counts.
-- Retry, duplicate jobs, a crash before and after checkpoint, provider revision, backfill overlap, rate limit, and a late record do not silently lose or duplicate data. Provider deletion behavior is tested when supported and otherwise documented.
-- Revocation stops future retrieval. Deletion removes data according to the approved policy, including backup lifecycle, and isolates the other parent. Logs and push payloads contain no tokens or health values.
-- Verify date boundaries and quiet hours in India and the viewer's time zone, including daylight-saving changes where applicable. Test iPhone Safari, text scaling, screen-reader labels, offline display, push eligibility and denial.
-- Independently test backup restore, worker restart, unavailable notification service, expired test authorization, and reauthorization. Use realistic fault injection and a documented operational runbook.
-
-## Review assignments
-
-The user may ask separate agents to review independently; the following are suggested review lenses, not completed reviews:
-
-1. **API and feasibility:** verify Google Health endpoint semantics, data coverage, quotas, scopes, test-user/token lifetime, verification, and realistic fallback. Cite current primary documentation and flag untested claims.
-2. **Security and privacy:** challenge OAuth and identity binding, cross-profile authorization, token/key handling, consent, revocation, deletion, backups and sensitive telemetry.
-3. **Reliability and data:** challenge time zone/date rules, provider aggregation, missing versus zero, updates/deletions, backfill, cursor atomicity, retry and operational alerting.
-4. **Product and accessibility:** assess clarity for a remote parent and iPhone viewer, honest connection state, onboarding/recovery, accessibility, alert fatigue, and the no-semantic-analysis requirement.
-
-Each reviewer should cite exact document locations, rank material issues, distinguish facts from assumptions, and propose concrete corrections. Resolve blocking findings before implementation.
+## Review lenses
+Android background execution and Health Connect API semantics; Firebase authorization and enrollment abuse; data reconciliation/timezones; privacy/Play policies; minimal UX and remote recovery. Cite exact docs and actual tests; mark untested claims. Decisions still open: hosting region, retention, quotas, exact sync/stale thresholds, phone compatibility, Play eligibility and notification channel. No implementation claimed.
