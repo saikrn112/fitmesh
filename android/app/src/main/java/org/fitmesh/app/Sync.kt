@@ -1,0 +1,207 @@
+package org.fitmesh.app
+
+import android.content.Context
+import android.util.Log
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.MemoryCacheSettings
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.ZoneId
+
+internal const val TAG = "FitMesh"
+internal val STEPS = metrics.first { it.endsWith("READ_STEPS") }
+internal val SLEEP = metrics.first { it.endsWith("READ_SLEEP") }
+
+/**
+ * Memory-only Firestore cache: no on-disk offline persistence. If an upload fails we rely on
+ * the next run's 7-day rescan (deterministic document IDs) instead of a local queue.
+ */
+internal val firestore: FirebaseFirestore by lazy {
+    FirebaseFirestore.getInstance().apply {
+        firestoreSettings = FirebaseFirestoreSettings.Builder()
+            .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build())
+            .build()
+    }
+}
+
+internal fun sdkStatusName(code: Int) = when (code) {
+    HealthConnectClient.SDK_AVAILABLE -> "AVAILABLE"
+    HealthConnectClient.SDK_UNAVAILABLE -> "UNAVAILABLE"
+    HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "UPDATE_REQUIRED"
+    else -> "UNKNOWN_$code"
+}
+
+/** Short, safe error codes. Never contain health values, stack traces or personal data. */
+internal class SyncError(val code: String) : Exception(code)
+
+/** Codes worth a WorkManager retry; everything else waits for the next periodic run. */
+internal val RETRYABLE = setOf("NETWORK_TIMEOUT", "NETWORK_UNAVAILABLE", "UPLOAD_FAILED")
+
+internal object Sync {
+    private const val RUN_TIMEOUT_MS = 120_000L
+    private const val STATUS_TIMEOUT_MS = 15_000L
+    private const val DAYS = 7L
+
+    /** Runs one sync. Returns null on success (or a quiet skip), otherwise a safe error code. */
+    suspend fun run(ctx: Context, manual: Boolean): String? {
+        val trigger = if (manual) "manual" else "periodic"
+        val prefs = consent(ctx)
+        if (!prefs.getBoolean("allowed", false)) { Log.i(TAG, "sync skipped trigger=$trigger reason=NO_CONSENT"); return null }
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        if (uid == null) { Log.w(TAG, "sync error trigger=$trigger code=AUTH_MISSING"); return "AUTH_MISSING" }
+        val device = firestore.collection("devices").document(uid)
+        val status = device.collection("status").document("current")
+        Log.i(TAG, "sync start trigger=$trigger")
+        var uploaded = false
+        val code = try {
+            withTimeout(RUN_TIMEOUT_MS) { syncOnce(ctx, device, status, manual, trigger) }.also { uploaded = true }
+        } catch (e: TimeoutCancellationException) { "NETWORK_TIMEOUT" }
+        catch (e: CancellationException) { throw e }
+        catch (e: SyncError) { e.code }
+        catch (e: FirebaseFirestoreException) {
+            when (e.code) {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED -> "FIRESTORE_DENIED"
+                FirebaseFirestoreException.Code.UNAVAILABLE -> "NETWORK_UNAVAILABLE"
+                else -> "UPLOAD_FAILED"
+            }
+        } catch (e: Exception) { Log.w(TAG, "unexpected exception type=${e.javaClass.simpleName}"); "UNEXPECTED" }
+        if (uploaded) prefs.edit().putLong("lastSuccessMillis", System.currentTimeMillis()).apply()
+        if (code == null) {
+            prefs.edit().remove("lastError").apply()
+        } else {
+            Log.w(TAG, "sync error trigger=$trigger code=$code")
+            prefs.edit().putString("lastError", code).apply()
+            if (!uploaded) recordError(status, code, trigger) // a partial upload already recorded its warning
+        }
+        return code
+    }
+
+    private suspend fun recordError(status: DocumentReference, code: String, trigger: String) {
+        try {
+            withTimeout(STATUS_TIMEOUT_MS) {
+                status.set(mapOf(
+                    "heartbeat" to FieldValue.serverTimestamp(),
+                    "lastError" to code,
+                    "lastErrorAt" to FieldValue.serverTimestamp(),
+                    "trigger" to trigger,
+                ), SetOptions.merge()).await()
+            }
+        } catch (e: CancellationException) {
+            if (e !is TimeoutCancellationException) throw e
+            Log.w(TAG, "status error write failed code=$code reason=TIMEOUT")
+        } catch (e: Exception) {
+            Log.w(TAG, "status error write failed code=$code reason=${(e as? FirebaseFirestoreException)?.code ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /** Wraps Health Connect calls so failures surface as safe codes. */
+    private suspend fun <T> hc(block: suspend () -> T): T = try { block() }
+        catch (e: CancellationException) { throw e }
+        catch (e: SecurityException) { throw SyncError("PERMISSION_MISSING") }
+        catch (e: Exception) { Log.w(TAG, "HC read failed type=${e.javaClass.simpleName}"); throw SyncError("READ_FAILED") }
+
+    /** Returns null on full success, or a warning code if only some allowed metrics could be read. */
+    private suspend fun syncOnce(ctx: Context, device: DocumentReference, status: DocumentReference, manual: Boolean, trigger: String): String? {
+        val prefs = consent(ctx)
+        val sdk = HealthConnectClient.getSdkStatus(ctx)
+        val client = if (sdk == HealthConnectClient.SDK_AVAILABLE) HealthConnectClient.getOrCreate(ctx) else null
+        val granted = if (client != null) hc { client.permissionController.getGrantedPermissions() } else emptySet()
+
+        // Heartbeat first, so the organizer can see the phone is alive even before approval.
+        status.set(mapOf(
+            "heartbeat" to FieldValue.serverTimestamp(),
+            "version" to BuildConfig.VERSION_NAME,
+            "trigger" to trigger,
+            "hcStatus" to sdkStatusName(sdk),
+            "stepsPermission" to (STEPS in granted),
+            "sleepPermission" to (SLEEP in granted),
+            "backgroundPermission" to (BG in granted),
+            "historyPermission" to (HISTORY in granted),
+        ), SetOptions.merge()).await()
+
+        val approval = device.get(Source.SERVER).await()
+        if (!approval.exists() || approval.getBoolean("enabled") != true) throw SyncError("NOT_APPROVED")
+        val allowed = (approval.get("metrics") as? List<*>)?.filterIsInstance<String>()?.toSet() ?: emptySet()
+        if (client == null) throw SyncError("HC_UNAVAILABLE")
+        // Health Connect only allows background reads with this permission; a manual sync runs in the foreground.
+        if (!manual && BG !in granted) throw SyncError("BG_PERMISSION_MISSING")
+        val doSteps = "steps" in allowed && STEPS in granted
+        val doSleep = "sleep" in allowed && SLEEP in granted
+        val missing = ("steps" in allowed && !doSteps) || ("sleep" in allowed && !doSleep)
+        if (!doSteps && !doSleep) throw SyncError("PERMISSION_MISSING")
+
+        // Read everything first so read failures and upload failures stay distinct.
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val steps = mutableListOf<Pair<LocalDate, Long>>()
+        if (doSteps) for (offset in 0 until DAYS) {
+            val date = today.minusDays(offset)
+            val range = TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), date.plusDays(1).atStartOfDay(zone).toInstant())
+            val count = hc { client.aggregate(AggregateRequest(metrics = setOf(StepsRecord.COUNT_TOTAL), timeRangeFilter = range)) }[StepsRecord.COUNT_TOTAL]
+            if (count != null) steps += date to count // missing is not zero: no record, no doc
+        }
+        val sleep = mutableListOf<SleepSessionRecord>()
+        if (doSleep) {
+            // One window for the whole period so sessions crossing midnight are read once.
+            val range = TimeRangeFilter.between(today.minusDays(DAYS - 1).atStartOfDay(zone).toInstant(), today.plusDays(1).atStartOfDay(zone).toInstant())
+            var page: String? = null
+            do {
+                val response = hc { client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, timeRangeFilter = range, pageToken = page)) }
+                sleep += response.records
+                page = response.pageToken
+            } while (page != null)
+        }
+
+        for ((date, count) in steps) {
+            if (!prefs.getBoolean("allowed", false)) { Log.i(TAG, "sync stopped: consent withdrawn"); return null }
+            device.collection("steps").document(date.toString()).set(mapOf(
+                "date" to date.toString(), "zone" to zone.id, "count" to count, "fetchedAt" to FieldValue.serverTimestamp(),
+            )).await()
+        }
+        for (record in sleep) {
+            if (!prefs.getBoolean("allowed", false)) { Log.i(TAG, "sync stopped: consent withdrawn"); return null }
+            val key = MessageDigest.getInstance("SHA-256")
+                .digest((record.metadata.dataOrigin.packageName + ":" + record.metadata.id).toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            device.collection("sleep").document(key).set(mapOf(
+                "start" to record.startTime.toString(),
+                "end" to record.endTime.toString(),
+                "source" to record.metadata.dataOrigin.packageName,
+                "stages" to record.stages.map { mapOf("start" to it.startTime.toString(), "end" to it.endTime.toString(), "type" to it.stage) },
+                "fetchedAt" to FieldValue.serverTimestamp(),
+            )).await()
+        }
+
+        val done = mutableMapOf<String, Any>(
+            "lastSuccessfulUpload" to FieldValue.serverTimestamp(),
+            "stepsDocs" to steps.size,
+            "sleepDocs" to sleep.size,
+        )
+        if (missing) {
+            done["lastError"] = "PERMISSION_MISSING"; done["lastErrorAt"] = FieldValue.serverTimestamp()
+        } else {
+            done["lastError"] = FieldValue.delete(); done["lastErrorAt"] = FieldValue.delete()
+        }
+        status.set(done, SetOptions.merge()).await()
+        // Counts only; never log health values.
+        Log.i(TAG, "sync ok trigger=$trigger stepsDocs=${steps.size} sleepDocs=${sleep.size} partial=$missing")
+        return if (missing) "PERMISSION_MISSING" else null
+    }
+}
