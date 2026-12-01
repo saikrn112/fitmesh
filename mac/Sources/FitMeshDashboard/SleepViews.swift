@@ -7,6 +7,11 @@ struct SleepDay: Identifiable {
     let naps: [Night]
     var label: String { main.end.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
     var napMinutes: Double { naps.reduce(0) { $0 + $1.asleepMinutes } }
+    var dayMinutes: Double { main.asleepMinutes + napMinutes }
+    /// Naps' stage minutes combined (for the naps mini bar).
+    var napStageMinutes: [Stage: Double] {
+        naps.reduce(into: [:]) { acc, n in for (k, v) in n.minutes { acc[k, default: 0] += v } }
+    }
 
     static func group(_ nights: [Night]) -> [SleepDay] {
         let cal = Calendar.current
@@ -73,12 +78,60 @@ struct StageLegend: View {
     }
 }
 
-/// Shared row layout: fixed label column | plot | fixed total column, so labels never overlap bars.
+/// Shared row layout: label | night plot | night total | naps (mini bar + total) | day total.
 private enum RowLayout {
     static let labelWidth: CGFloat = 92
-    static let totalWidth: CGFloat = 150
+    static let nightTotalWidth: CGFloat = 64
+    static let napBarWidth: CGFloat = 110
+    static let napTextWidth: CGFloat = 76
+    static let dayTotalWidth: CGFloat = 70
+    static var trailingWidth: CGFloat { nightTotalWidth + napBarWidth + napTextWidth + dayTotalWidth + 3 * 10 }
     static let rowHeight: CGFloat = 22
     static let rowSpacing: CGFloat = 10
+}
+
+/// Column headers aligned with the trailing columns.
+private struct TrailingHeader: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("Night").frame(width: RowLayout.nightTotalWidth, alignment: .leading)
+            Text("Naps").frame(width: RowLayout.napBarWidth + 10 + RowLayout.napTextWidth, alignment: .leading)
+            Text("Day total").frame(width: RowLayout.dayTotalWidth, alignment: .leading)
+        }
+        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+    }
+}
+
+/// Night total, naps mini bar + total/count, and day total for one row.
+private struct TrailingColumns: View {
+    let day: SleepDay
+    let maxNapMinutes: Double
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(formatHM(day.main.asleepMinutes)).font(.callout.weight(.semibold)).monospacedDigit()
+                .frame(width: RowLayout.nightTotalWidth, alignment: .leading)
+            GeometryReader { g in
+                let k = g.size.width / max(maxNapMinutes, 30)
+                HStack(spacing: 1) {
+                    ForEach(Stage.allCases.filter { (day.napStageMinutes[$0] ?? 0) > 0 }) { s in
+                        RoundedRectangle(cornerRadius: 2).fill(s.color)
+                            .frame(width: max(1, (day.napStageMinutes[s] ?? 0) * k - 1))
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(width: RowLayout.napBarWidth, height: RowLayout.rowHeight - 6)
+            .background(Color.secondary.opacity(day.naps.isEmpty ? 0 : 0.06), in: RoundedRectangle(cornerRadius: 3))
+            .help(day.naps.map { "\($0.start.formatted(date: .omitted, time: .shortened))–\($0.end.formatted(date: .omitted, time: .shortened)) · \(formatHM($0.asleepMinutes))" }.joined(separator: "\n"))
+            Group {
+                if day.naps.isEmpty { Text("–").foregroundStyle(.tertiary) }
+                else { Text("\(formatHM(day.napMinutes)) · \(day.naps.count)").monospacedDigit() }
+            }
+            .font(.callout).frame(width: RowLayout.napTextWidth, alignment: .leading)
+            Text(formatHM(day.dayMinutes)).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                .frame(width: RowLayout.dayTotalWidth, alignment: .leading)
+        }
+    }
 }
 
 /// Faint vertical grid + tick labels under the plot column.
@@ -117,6 +170,7 @@ struct SleepTotalsRows: View {
     let days: [SleepDay]
     @Binding var selectedID: String?
     @State private var hover: String?
+    private var maxNapMinutes: Double { days.map(\.napMinutes).max() ?? 0 }
 
     private var maxHours: Double {
         let m = days.map { $0.main.segments.last?.toHours ?? 0 }.max() ?? 8
@@ -126,6 +180,7 @@ struct SleepTotalsRows: View {
     var body: some View {
         let ticks = stride(from: 0.0, through: maxHours, by: 2).map { (x: $0 / maxHours, label: "\(Int($0))h") }
         VStack(alignment: .leading, spacing: RowLayout.rowSpacing) {
+            HStack { Spacer(); TrailingHeader() }
             ForEach(days) { day in
                 let selected = (selectedID ?? days.first?.id) == day.id
                 HStack(spacing: 10) {
@@ -146,13 +201,7 @@ struct SleepTotalsRows: View {
                         }
                     }
                     .frame(height: RowLayout.rowHeight)
-                    HStack(spacing: 6) {
-                        Text(formatHM(day.main.asleepMinutes)).font(.callout.weight(.semibold)).monospacedDigit()
-                        if !day.naps.isEmpty {
-                            Text("+ nap \(formatHM(day.napMinutes))").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(width: RowLayout.totalWidth, alignment: .leading)
+                    TrailingColumns(day: day, maxNapMinutes: maxNapMinutes)
                 }
                 .padding(.vertical, 2)
                 .background(selected ? Color.accentColor.opacity(0.08) : (hover == day.id ? Color.secondary.opacity(0.06) : .clear),
@@ -164,7 +213,7 @@ struct SleepTotalsRows: View {
             HStack(spacing: 10) {
                 Color.clear.frame(width: RowLayout.labelWidth, height: 1)
                 HourAxis(ticks: ticks)
-                Color.clear.frame(width: RowLayout.totalWidth, height: 1)
+                Color.clear.frame(width: RowLayout.trailingWidth, height: 1)
             }
         }
     }
@@ -174,6 +223,7 @@ struct SleepTotalsRows: View {
 struct SleepTimelineRows: View {
     let days: [SleepDay]
     @State private var hovered: (day: SleepDay, seg: TimedStage)?
+    private var maxNapMinutes: Double { days.map(\.napMinutes).max() ?? 0 }
 
     /// Axis in hours since 18:00 the evening before waking, fitted to the main sessions only.
     private var domain: ClosedRange<Double> {
@@ -189,6 +239,7 @@ struct SleepTimelineRows: View {
         let ticks = stride(from: (d.lowerBound / step).rounded(.up) * step, through: d.upperBound, by: step)
             .map { (x: ($0 - d.lowerBound) / span, label: clock($0)) }
         VStack(alignment: .leading, spacing: RowLayout.rowSpacing) {
+            HStack { Spacer(); TrailingHeader() }
             ForEach(days) { day in
                 HStack(spacing: 10) {
                     Text(day.label).font(.callout).frame(width: RowLayout.labelWidth, alignment: .trailing)
@@ -212,19 +263,13 @@ struct SleepTimelineRows: View {
                         .clipShape(RoundedRectangle(cornerRadius: 3))
                     }
                     .frame(height: RowLayout.rowHeight)
-                    HStack(spacing: 6) {
-                        Text(formatHM(day.main.asleepMinutes)).font(.callout.weight(.semibold)).monospacedDigit()
-                        if !day.naps.isEmpty {
-                            Text("+ nap \(formatHM(day.napMinutes))").font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(width: RowLayout.totalWidth, alignment: .leading)
+                    TrailingColumns(day: day, maxNapMinutes: maxNapMinutes)
                 }
             }
             HStack(spacing: 10) {
                 Color.clear.frame(width: RowLayout.labelWidth, height: 1)
                 HourAxis(ticks: ticks)
-                Color.clear.frame(width: RowLayout.totalWidth, height: 1)
+                Color.clear.frame(width: RowLayout.trailingWidth, height: 1)
             }
             Group {
                 if let h = hovered {
@@ -235,7 +280,7 @@ struct SleepTimelineRows: View {
                         Text("· \(h.day.label)").foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("Hover a segment for its stage and time. Naps are listed next to the total.")
+                    Text("Hover a segment for its stage and time; hover a naps bar for each nap's time.")
                         .foregroundStyle(.secondary)
                 }
             }
