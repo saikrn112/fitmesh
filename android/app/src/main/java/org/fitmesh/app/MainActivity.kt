@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         grant.setOnClickListener { requestHealthPermissions() }
         syncButton.setOnClickListener { syncNow() }
         stopButton.setOnClickListener { confirmStop() }
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.DEV_TOOLS) {
             findViewById<View>(R.id.debugSection).visibility = View.VISIBLE
             findViewById<Button>(R.id.debugSeed).setOnClickListener { synthetic("seed") }
             findViewById<Button>(R.id.debugClear).setOnClickListener { synthetic("clear") }
@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
         val permissions = metrics.toMutableSet()
         if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(BG)
         if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(HISTORY)
-        if (BuildConfig.DEBUG) permissions.addAll(DebugData.writePermissions)
+        if (BuildConfig.DEV_TOOLS) permissions.addAll(DebugData.writePermissions)
         request.launch(permissions)
     }
 
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleDebugIntent(intent: Intent?) {
         if (!BuildConfig.DEBUG || intent == null) return
-        intent.getStringExtra(EXTRA_SYNTHETIC)?.let { op ->
+        if (BuildConfig.DEV_TOOLS) intent.getStringExtra(EXTRA_SYNTHETIC)?.let { op ->
             intent.removeExtra(EXTRA_SYNTHETIC)
             Log.i(TAG, "debug synthetic requested op=$op")
             synthetic(op)
@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun synthetic(op: String) {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.DEV_TOOLS) return
         if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) { Log.w(TAG, "debug synthetic $op error code=HC_UNAVAILABLE"); return }
         lifecycleScope.launch {
             val code = when (op) {

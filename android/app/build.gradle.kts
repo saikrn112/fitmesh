@@ -16,6 +16,14 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
+    buildTypes {
+        // Synthetic-data developer tools are opt-in: ./gradlew -Pfitmesh.devtools=true (scripts: FITMESH_DEVTOOLS=1).
+        // Default debug builds are participant-safe: no developer card, no Health Connect WRITE permissions.
+        val devTools = (project.findProperty("fitmesh.devtools") as String?) == "true"
+        getByName("debug") { buildConfigField("boolean", "DEV_TOOLS", devTools.toString()) }
+        getByName("release") { buildConfigField("boolean", "DEV_TOOLS", "false") }
+        if (devTools) sourceSets.getByName("debug").manifest.srcFile("src/devtools/AndroidManifest.xml")
+    }
 }
 dependencies {
     implementation("androidx.activity:activity-ktx:1.10.1")

@@ -1,4 +1,5 @@
-<!-- Debug builds only: lets DebugData write/delete synthetic test records. Never in release. -->
+<!-- Dev-tools builds only (-Pfitmesh.devtools=true): lets DebugData write/delete synthetic test
+     records. Never on a participant phone, never in release. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.health.WRITE_STEPS"/>
     <uses-permission android:name="android.permission.health.WRITE_SLEEP"/>

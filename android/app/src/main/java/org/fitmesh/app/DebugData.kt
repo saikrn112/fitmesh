@@ -81,7 +81,7 @@ internal object DebugData {
     }
 
     private suspend fun guarded(op: String, block: suspend () -> Unit): String? {
-        if (!BuildConfig.DEBUG) return "NOT_DEBUG"
+        if (!BuildConfig.DEV_TOOLS) return "DEV_TOOLS_OFF"
         return try { block(); null }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: SecurityException) { Log.w(TAG, "debug synthetic $op error code=WRITE_PERMISSION_MISSING"); "WRITE_PERMISSION_MISSING" }

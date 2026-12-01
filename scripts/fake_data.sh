@@ -2,7 +2,8 @@
 # DEBUG BUILDS ONLY, developer test phones only (never a participant's phone).
 # Writes or deletes obviously synthetic steps/sleep records in Health Connect via the app.
 #   scripts/fake_data.sh seed|clear
-# Needs the debug WRITE_STEPS/WRITE_SLEEP permissions, granted by hand via "Grant health permissions".
+# Needs a dev-tools build (FITMESH_DEVTOOLS=1 scripts/build.sh) and its WRITE_STEPS/WRITE_SLEEP permissions,
+# granted by hand via "Allow health access".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 op="${1:-}"; case "$op" in seed|clear) ;; *) echo "usage: $0 seed|clear" >&2; exit 64;; esac
