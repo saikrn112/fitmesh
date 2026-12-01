@@ -51,5 +51,7 @@ if [ "${1:-}" = "--install" ]; then
   rm -rf "$HOME/Applications/FitMesh.app"
   cp -R "$APP" "$HOME/Applications/"
   echo "Installed to ~/Applications/FitMesh.app"
+  echo "Open with: open \"$HOME/Applications/FitMesh.app\""
+else
+  echo "Open with: open \"$APP\""
 fi
-echo "Open with: open \"$APP\""
