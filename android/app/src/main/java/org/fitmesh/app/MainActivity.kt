@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val code = when (op) {
                 "seed" -> DebugData.seed(this@MainActivity)
+                "seed-stale" -> DebugData.clear(this@MainActivity) ?: DebugData.seed(this@MainActivity, skipDays = 1)
                 "clear" -> DebugData.clear(this@MainActivity)
                 else -> "UNKNOWN_OP"
             }

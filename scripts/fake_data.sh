@@ -6,7 +6,7 @@
 # granted by hand via "Allow health access".
 set -euo pipefail
 cd "$(dirname "$0")/.."
-op="${1:-}"; case "$op" in seed|clear) ;; *) echo "usage: $0 seed|clear" >&2; exit 64;; esac
+op="${1:-}"; case "$op" in seed|clear|seed-stale) ;; *) echo "usage: $0 seed|clear|seed-stale" >&2; exit 64;; esac
 source scripts/env.sh
 source scripts/device.sh
 adb -s "$ANDROID_SERIAL" shell dumpsys package "$FM_PKG" | grep -q 'DEBUGGABLE' \
@@ -17,7 +17,7 @@ for _ in $(seq 1 30); do
   sleep 1
   pid=$(adb -s "$ANDROID_SERIAL" shell pidof -s "$FM_PKG" | tr -d '\r' || true)
   [ -n "$pid" ] || continue
-  out=$(adb -s "$ANDROID_SERIAL" logcat --pid="$pid" -d -T "$since" -s "$FM_TAG:V" 2>/dev/null | grep -E "debug synthetic $op (ok|error)" | tail -n 1 || true)
+  out=$(adb -s "$ANDROID_SERIAL" logcat --pid="$pid" -d -T "$since" -s "$FM_TAG:V" 2>/dev/null | grep -E "debug synthetic (seed|clear) (ok|error)" | tail -n 1 || true)
   if [ -n "$out" ]; then echo "${out#*: }"; case "$out" in *" ok"*) exit 0;; *) exit 2;; esac; fi
 done
 echo "timed out; see scripts/logs.sh" >&2; exit 1

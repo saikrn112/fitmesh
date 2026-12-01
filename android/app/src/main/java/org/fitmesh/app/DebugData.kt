@@ -30,12 +30,13 @@ internal object DebugData {
     private fun sleepId(date: LocalDate) = "fitmesh-synthetic-sleep-$date"
 
     /** Returns null on success, otherwise a short error code. */
-    suspend fun seed(ctx: Context): String? = guarded("seed") {
+    /** [skipDays] > 0 leaves the most recent days empty (simulates a watch that stopped syncing). */
+    suspend fun seed(ctx: Context, skipDays: Long = 0): String? = guarded("seed") {
         val client = HealthConnectClient.getOrCreate(ctx)
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val records = buildList {
-            for (offset in 0 until DAYS) {
+            for (offset in skipDays until DAYS) {
                 val date = today.minusDays(offset)
                 // Steps: one 1-hour block 10:00–11:00 (today only if already past 11:00).
                 val sStart = date.atTime(10, 0).atZone(zone)
