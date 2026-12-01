@@ -51,7 +51,9 @@ test('approved device can write its own permitted records', async () => {
   await assertSucceeds(setDoc(doc(db(MOM), 'devices', MOM, 'steps', '2026-01-01'), steps()));
   await assertSucceeds(setDoc(doc(db(MOM), 'devices', MOM, 'sleep', SLEEP_ID), sleep()));
   await assertSucceeds(setDoc(doc(db(MOM), 'devices', MOM, 'status', 'current'),
-    { lastSuccessfulUpload: serverTimestamp(), stepsDocs: 7, sleepDocs: 1, lastError: deleteField() }, { merge: true }));
+    { lastSuccessfulUpload: serverTimestamp(), stepsDocs: 7, sleepDocs: 1, lastError: deleteField(),
+      stepsNewestAt: new Date(), sleepNewestAt: new Date(), batteryUnrestricted: true, hibernationExempt: false, notificationsAllowed: true },
+    { merge: true }));
 });
 
 test('metric not in devices/{uid}.metrics is denied', async () => {

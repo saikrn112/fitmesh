@@ -50,6 +50,7 @@ private val FRIENDLY = mapOf(
     "NETWORK_TIMEOUT" to "No internet connection. It will try again automatically.",
     "NETWORK_UNAVAILABLE" to "No internet connection. It will try again automatically.",
     "UPLOAD_FAILED" to "Upload didn't finish. It will try again automatically.",
+    "STOPPED_BY_PARTICIPANT" to "Sharing was stopped on this phone.",
     "QUOTA_EXCEEDED" to "The family project is busy today. It will catch up automatically.",
 )
 
@@ -147,7 +148,22 @@ class MainActivity : ComponentActivity() {
             .setTitle(R.string.stop_confirm_title)
             .setMessage(R.string.stop_confirm_body)
             .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.stop_confirm_yes) { _, _ ->
+            .setPositiveButton(R.string.stop_confirm_yes) { _, _ -> lifecycleScope.launch { stopSharing() } }
+            .show()
+    }
+
+    private suspend fun stopSharing() {
+        // Tell the organizer why this phone goes quiet (best effort, short timeout), then stop.
+        FirebaseAuth.getInstance().currentUser?.uid?.let { uid ->
+            try {
+                kotlinx.coroutines.withTimeout(8_000) {
+                    firestore.collection("devices").document(uid).collection("status").document("current")
+                        .set(mapOf("lastError" to "STOPPED_BY_PARTICIPANT", "lastErrorAt" to FieldValue.serverTimestamp(),
+                            "heartbeat" to FieldValue.serverTimestamp()), com.google.firebase.firestore.SetOptions.merge()).await()
+                }
+            } catch (e: Exception) { Log.w(TAG, "stop notice not sent type=${e.javaClass.simpleName}") }
+        }
+        run {
                 // A restart signs in as a new identity, so its history must be backfilled again.
                 consent(this).edit().putBoolean("allowed", false).remove("backfillOldest").remove("lastSuccessMillis").commit()
                 getSharedPreferences("fitmesh-uploads", 0).edit().clear().apply()
@@ -155,8 +171,7 @@ class MainActivity : ComponentActivity() {
                 FirebaseAuth.getInstance().signOut()
                 Log.i(TAG, "sharing stopped by user")
                 refresh()
-            }
-            .show()
+        }
     }
 
     private fun handleDebugIntent(intent: Intent?) {
@@ -276,6 +291,7 @@ class MainActivity : ComponentActivity() {
             show(syncButton, visible = approval == Approval.APPROVED && client != null)
             schedule()
             askNotificationsOnce()
+            renderFixCard()
             // Just approved and never synced: sync right away instead of waiting for the background run.
             if (approval == Approval.APPROVED && client != null && STEPS in granted && last == 0L && !syncing) {
                 Log.i(TAG, "first sync after approval")
@@ -287,6 +303,30 @@ class MainActivity : ComponentActivity() {
             phoneId.text = "—"
             show(permsCard, syncButton, visible = false)
         }
+    }
+
+    private fun renderFixCard() = lifecycleScope.launch {
+        val issues = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PhoneHealth.issues(this@MainActivity) }
+        val list = findViewById<LinearLayout>(R.id.fixList)
+        list.removeAllViews()
+        for (issue in issues) {
+            list.addView(Button(this@MainActivity, null, 0, R.style.TextButton).apply {
+                text = "→  " + issue.title
+                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                setOnClickListener {
+                    if (issue == PhoneHealth.Issue.NOTIFICATIONS && android.os.Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                        !consent(this@MainActivity).getBoolean("askedNotifications2", false)) {
+                        consent(this@MainActivity).edit().putBoolean("askedNotifications2", true).apply()
+                        notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        try { startActivity(PhoneHealth.fixIntent(this@MainActivity, issue)) }
+                        catch (e: Exception) { startActivity(PhoneHealth.fixIntent(this@MainActivity, PhoneHealth.Issue.BATTERY)) }
+                    }
+                }
+            })
+        }
+        show(findViewById(R.id.fixCard), visible = issues.isNotEmpty())
     }
 
     private fun schedule() {

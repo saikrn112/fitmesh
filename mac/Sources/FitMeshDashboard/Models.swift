@@ -25,6 +25,11 @@ struct DeviceStatus {
     var version: String?
     var hcStatus: String?
     var steps = false, sleep = false, background = false, history = false
+    var stepsNewestAt: Date?
+    var sleepNewestAt: Date?
+    var batteryUnrestricted: Bool?
+    var hibernationExempt: Bool?
+    var notificationsAllowed: Bool?
 
     init(_ f: Fields) {
         heartbeat = ISO.date(f["heartbeat"])
@@ -38,6 +43,11 @@ struct DeviceStatus {
         sleep = f["sleepPermission"] as? Bool ?? false
         background = f["backgroundPermission"] as? Bool ?? false
         history = f["historyPermission"] as? Bool ?? false
+        stepsNewestAt = ISO.date(f["stepsNewestAt"])
+        sleepNewestAt = ISO.date(f["sleepNewestAt"])
+        batteryUnrestricted = f["batteryUnrestricted"] as? Bool
+        hibernationExempt = f["hibernationExempt"] as? Bool
+        notificationsAllowed = f["notificationsAllowed"] as? Bool
     }
 }
 
@@ -164,27 +174,47 @@ func formatHM(_ minutes: Double) -> String {
 /// every ~30 min but Android may defer it, so the threshold is deliberately loose.
 enum DeviceHealth {
     static let staleAfter: TimeInterval = 3 * 3600
-    case ok, stale(Date?), problem(String), paused, awaitingFirstSync
+    case ok, stale(Date?), problem(String), paused, awaitingFirstSync, watchStale(Date?)
+    /// Phone checks in but its newest steps are this old: the watch/source app likely stopped syncing.
+    static let watchStaleAfter: TimeInterval = 12 * 3600
+
+    /// Plain-language names for the phone's error codes.
+    static func describe(_ code: String) -> String {
+        [
+            "STOPPED_BY_PARTICIPANT": "Stopped on the phone",
+            "PERMISSION_MISSING": "Health access turned off",
+            "BG_PERMISSION_MISSING": "Background access turned off",
+            "HC_UNAVAILABLE": "Health Connect unavailable",
+            "FIRESTORE_DENIED": "Upload refused (rules)",
+            "READ_FAILED": "Couldn't read Health Connect",
+            "QUOTA_EXCEEDED": "Firebase daily limit reached",
+            "NETWORK_TIMEOUT": "No internet", "NETWORK_UNAVAILABLE": "No internet",
+            "UPLOAD_FAILED": "Upload didn't finish",
+        ][code] ?? code
+    }
 
     var symbol: String {
         switch self {
         case .ok: "checkmark.circle.fill"; case .stale: "clock.badge.exclamationmark.fill"
         case .problem: "exclamationmark.triangle.fill"; case .paused: "pause.circle.fill"
         case .awaitingFirstSync: "hourglass.circle.fill"
+        case .watchStale: "applewatch.slash"
         }
     }
     var color: Color {
         switch self {
         case .ok: Palette.good; case .stale, .paused: Palette.warning; case .problem: Palette.critical
         case .awaitingFirstSync: Palette.sleepLight
+        case .watchStale: Palette.warning
         }
     }
     var title: String {
         switch self {
         case .ok: "Healthy"
         case .stale(let d): d.map { "Stale · last heard \($0.formatted(.relative(presentation: .named)))" } ?? "Never synced"
-        case .problem(let code): code
-        case .paused: "Paused"
+        case .problem(let code): DeviceHealth.describe(code)
+        case .watchStale(let d): d.map { "Watch data stale · newest steps \($0.formatted(.relative(presentation: .named)))" } ?? "No recent watch data"
+        case .paused: "Paused by you"
         case .awaitingFirstSync: "Approved · waiting for first sync"
         }
     }
@@ -197,6 +227,7 @@ extension DeviceData {
         if status.lastError == "NOT_APPROVED" { return status.lastSuccessfulUpload == nil ? .awaitingFirstSync : .stale(status.heartbeat) }
         if let e = status.lastError { return .problem(e) }
         guard let hb = status.heartbeat, Date().timeIntervalSince(hb) < DeviceHealth.staleAfter else { return .stale(status.heartbeat) }
+        if let newest = status.stepsNewestAt, Date().timeIntervalSince(newest) > DeviceHealth.watchStaleAfter { return .watchStale(newest) }
         return .ok
     }
 }

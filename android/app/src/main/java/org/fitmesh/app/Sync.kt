@@ -17,7 +17,10 @@ import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.MemoryCacheSettings
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -146,6 +149,15 @@ internal object Sync {
         val client = if (sdk == HealthConnectClient.SDK_AVAILABLE) HealthConnectClient.getOrCreate(ctx) else null
         val granted = if (client != null) hc { client.permissionController.getGrantedPermissions() } else emptySet()
 
+        // Phone settings that break unattended sync (reported so the organizer sees them remotely).
+        val hibernationExempt = withContext(Dispatchers.IO) { PhoneHealth.hibernationExempt(ctx) }
+        val battery = PhoneHealth.batteryUnrestricted(ctx)
+        val notifications = PhoneHealth.notificationsAllowed(ctx)
+        PhoneHealth.maybeNotify(ctx, buildList {
+            if (!battery) add(PhoneHealth.Issue.BATTERY)
+            if (hibernationExempt == false) add(PhoneHealth.Issue.HIBERNATION)
+        })
+
         // Heartbeat first, so the organizer can see the phone is alive even before approval.
         status.set(mapOf(
             "heartbeat" to FieldValue.serverTimestamp(),
@@ -156,7 +168,10 @@ internal object Sync {
             "sleepPermission" to (SLEEP in granted),
             "backgroundPermission" to (BG in granted),
             "historyPermission" to (HISTORY in granted),
-        ), SetOptions.merge()).await()
+            "batteryUnrestricted" to battery,
+            "notificationsAllowed" to notifications,
+        ) + (if (hibernationExempt != null) mapOf("hibernationExempt" to hibernationExempt) else emptyMap()),
+            SetOptions.merge()).await()
 
         val approval = device.get(Source.SERVER).await()
         if (!approval.exists() || approval.getBoolean("enabled") != true) throw SyncError("NOT_APPROVED")
@@ -173,6 +188,12 @@ internal object Sync {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val steps = mutableListOf<Pair<LocalDate, Long>>()
+        // Freshness: when the newest record is from (watch not syncing = old even if uploads succeed).
+        val stepsNewest = if (doSteps) hc {
+            client.readRecords(ReadRecordsRequest(StepsRecord::class,
+                timeRangeFilter = TimeRangeFilter.after(today.minusDays(DAYS).atStartOfDay(zone).toInstant()),
+                ascendingOrder = false, pageSize = 1)).records.firstOrNull()?.endTime
+        } else null
         if (doSteps) for (offset in 0 until DAYS) {
             val date = today.minusDays(offset)
             val range = TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), date.plusDays(1).atStartOfDay(zone).toInstant())
@@ -212,6 +233,8 @@ internal object Sync {
             "stepsDocs" to steps.size,
             "sleepDocs" to sleep.size,
         )
+        stepsNewest?.let { done["stepsNewestAt"] = Timestamp(java.util.Date.from(it)) }
+        sleep.maxOfOrNull { it.endTime }?.let { done["sleepNewestAt"] = Timestamp(java.util.Date.from(it)) }
         if (missing) {
             done["lastError"] = "PERMISSION_MISSING"; done["lastErrorAt"] = FieldValue.serverTimestamp()
         } else {

@@ -271,11 +271,24 @@ struct StatusTiles: View {
             }
             Tile(title: "Last problem") {
                 if let e = s.lastError, e != "NOT_APPROVED" || !device.enabled {
-                    StatusLabel(ok: false, okText: "", badText: e, badIcon: "exclamationmark.triangle.fill", badColor: Palette.critical)
+                    StatusLabel(ok: false, okText: "", badText: DeviceHealth.describe(e), badIcon: "exclamationmark.triangle.fill", badColor: Palette.critical)
                 } else {
                     StatusLabel(ok: true, okText: "None", badText: "", badIcon: "", badColor: .clear)
                 }
             } detail: { Text(s.lastError != nil ? absolute(s.lastErrorAt) : " ") }
+            Tile(title: "Data freshness") {
+                VStack(alignment: .leading, spacing: 2) {
+                    freshness("Steps", s.stepsNewestAt, staleAfter: DeviceHealth.watchStaleAfter)
+                    freshness("Sleep", s.sleepNewestAt, staleAfter: 36 * 3600)
+                }.font(.callout)
+            } detail: { Text("newest data from the watch") }
+            Tile(title: "Phone settings") {
+                VStack(alignment: .leading, spacing: 2) {
+                    setting("Battery unrestricted", s.batteryUnrestricted)
+                    setting("Not paused if unused", s.hibernationExempt)
+                    setting("Notifications", s.notificationsAllowed)
+                }.font(.callout)
+            } detail: { EmptyView() }
             Tile(title: preApproval ? "Permissions (before approval)" : "Permissions") {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack { perm("Steps", s.steps); perm("Sleep", s.sleep) }
@@ -283,6 +296,19 @@ struct StatusTiles: View {
                 }.font(.callout)
             } detail: { EmptyView() }
         }
+    }
+
+    private func freshness(_ name: String, _ d: Date?, staleAfter: TimeInterval) -> some View {
+        let stale = d.map { Date().timeIntervalSince($0) > staleAfter } ?? false
+        return Label("\(name): \(d.map { $0.formatted(.relative(presentation: .named)) } ?? "not reported")",
+                     systemImage: stale ? "exclamationmark.triangle.fill" : "clock")
+            .foregroundStyle(stale ? Palette.warning : (d == nil ? Color.secondary : Color.primary))
+    }
+
+    /// nil = this phone's app version doesn't report it yet.
+    private func setting(_ name: String, _ ok: Bool?) -> some View {
+        Label(name, systemImage: ok == nil ? "questionmark" : (ok! ? "checkmark" : "xmark"))
+            .foregroundStyle(ok == nil ? Color.secondary : (ok! ? Color.primary : Palette.critical))
     }
 
     /// The phone's last report is from before approval, so its permission flags may be outdated.

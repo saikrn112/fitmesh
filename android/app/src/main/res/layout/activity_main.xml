@@ -53,6 +53,18 @@
                 android:visibility="gone"/>
         </LinearLayout>
 
+        <!-- Phone settings that keep unattended sync alive (shown only when something needs fixing) -->
+        <LinearLayout android:id="@+id/fixCard" style="@style/Card" android:visibility="gone">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/keep_working" android:textSize="18sp" android:textStyle="bold"
+                android:textColor="@color/warning"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:text="@string/keep_working_hint" android:textSize="15sp"
+                android:textColor="@color/text_secondary"/>
+            <LinearLayout android:id="@+id/fixList" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical"/>
+        </LinearLayout>
+
         <!-- Permissions -->
         <LinearLayout android:id="@+id/permsCard" style="@style/Card" android:visibility="gone">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"

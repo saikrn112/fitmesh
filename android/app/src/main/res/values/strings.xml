@@ -31,6 +31,8 @@
 
     <string name="sync_now">Sync now</string>
     <string name="install_update">Install update</string>
+    <string name="keep_working">⚠  Keep FitMesh working</string>
+    <string name="keep_working_hint">Tap each item, change the setting, then come back.</string>
     <string name="syncing">Syncing…</string>
     <string name="sync_done">Synced</string>
     <string name="stop_sharing">Stop sharing</string>
