@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#5598E7</color>
+    <color name="bg">#121211</color>
+    <color name="surface">#1A1A19</color>
+    <color name="outline">#2C2C2A</color>
+    <color name="text_primary">#F0EFEC</color>
+    <color name="text_secondary">#C3C2B7</color>
+    <color name="good">#3DBA3D</color>
+    <color name="warning">#FAB219</color>
+    <color name="critical">#E66767</color>
+</resources>

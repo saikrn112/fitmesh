@@ -1,16 +1,21 @@
 package org.fitmesh.app
 
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
-import android.widget.*
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
 import androidx.lifecycle.lifecycleScope
 import androidx.work.*
 import com.google.firebase.auth.FirebaseAuth
@@ -33,58 +38,55 @@ internal const val EXTRA_SYNC_NOW = "org.fitmesh.app.debug.SYNC_NOW"
 /** Debug builds only: `--es org.fitmesh.app.debug.SYNTHETIC seed|clear` writes/deletes synthetic HC records. */
 internal const val EXTRA_SYNTHETIC = "org.fitmesh.app.debug.SYNTHETIC"
 
+/** Participant-facing wording for sync error codes. */
 private val FRIENDLY = mapOf(
-    "NOT_APPROVED" to "Waiting for approval",
-    "HC_UNAVAILABLE" to "Health Connect is not available on this phone",
-    "PERMISSION_MISSING" to "Some health permissions are not granted",
-    "BG_PERMISSION_MISSING" to "Background access is not granted",
-    "FIRESTORE_DENIED" to "The family project refused the upload",
-    "READ_FAILED" to "Could not read from Health Connect",
-    "NETWORK_TIMEOUT" to "No internet connection",
-    "NETWORK_UNAVAILABLE" to "No internet connection",
+    "HC_UNAVAILABLE" to "Health Connect isn't available on this phone.",
+    "PERMISSION_MISSING" to "Some health access is turned off. Tap “Allow health access”.",
+    "BG_PERMISSION_MISSING" to "Background access is off, so syncing only happens while the app is open.",
+    "FIRESTORE_DENIED" to "Your organizer's project refused the upload. Tell your organizer.",
+    "READ_FAILED" to "Couldn't read from Health Connect. Try again later.",
+    "NETWORK_TIMEOUT" to "No internet connection. It will try again automatically.",
+    "NETWORK_UNAVAILABLE" to "No internet connection. It will try again automatically.",
+    "UPLOAD_FAILED" to "Upload didn't finish. It will try again automatically.",
 )
 
+private enum class Approval { APPROVED, PENDING, UNKNOWN }
+
 class MainActivity : ComponentActivity() {
-    private lateinit var status: TextView
     private var refreshJob: Job? = null
     private var syncing = false
     private val request = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { refresh() }
 
+    private val consentCard by lazy { findViewById<LinearLayout>(R.id.consentCard) }
+    private val statusCard by lazy { findViewById<LinearLayout>(R.id.statusCard) }
+    private val permsCard by lazy { findViewById<LinearLayout>(R.id.permsCard) }
+    private val statusTitle by lazy { findViewById<TextView>(R.id.statusTitle) }
+    private val statusDetail by lazy { findViewById<TextView>(R.id.statusDetail) }
+    private val phoneId by lazy { findViewById<TextView>(R.id.phoneId) }
+    private val lastSync by lazy { findViewById<TextView>(R.id.lastSync) }
+    private val problem by lazy { findViewById<TextView>(R.id.problem) }
+    private val grant by lazy { findViewById<Button>(R.id.grant) }
+    private val grantHint by lazy { findViewById<TextView>(R.id.grantHint) }
+    private val syncButton by lazy { findViewById<Button>(R.id.syncNow) }
+    private val stopButton by lazy { findViewById<Button>(R.id.stopSharing) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32,48,32,32) }
-        status = TextView(this).apply { textSize = 18f }
-        layout.addView(status)
-        fun button(label: String, action: () -> Unit) {
-            layout.addView(Button(this).apply { text = label; setOnClickListener { action() } })
-        }
-        button("Agree and register") { consent(this).edit().putBoolean("allowed", true).commit(); refresh() }
-        button("Grant health permissions") {
-            if (!consent(this).getBoolean("allowed", false)) return@button
-            if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) {
-                status.text = "Health Connect is not available or needs an update on this phone."
-                Log.w(TAG, "grant: HC sdk=${sdkStatusName(HealthConnectClient.getSdkStatus(this))}")
-                return@button
-            }
-            val client = HealthConnectClient.getOrCreate(this)
-            val permissions = metrics.toMutableSet()
-            if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(BG)
-            if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(HISTORY)
-            if (BuildConfig.DEBUG) permissions.addAll(DebugData.writePermissions)
-            request.launch(permissions)
-        }
-        button("Sync now") { syncNow() }
-        button("Stop sharing") {
-            consent(this).edit().putBoolean("allowed", false).commit()
-            WorkManager.getInstance(this).cancelAllWorkByTag("fitmesh")
-            FirebaseAuth.getInstance().signOut()
+        setContentView(R.layout.activity_main)
+        findViewById<TextView>(R.id.footer).text = getString(R.string.footer) + "\nv" + BuildConfig.VERSION_NAME
+
+        findViewById<Button>(R.id.agree).setOnClickListener {
+            consent(this).edit().putBoolean("allowed", true).commit()
             refresh()
         }
+        grant.setOnClickListener { requestHealthPermissions() }
+        syncButton.setOnClickListener { syncNow() }
+        stopButton.setOnClickListener { confirmStop() }
         if (BuildConfig.DEBUG) {
-            button("DEBUG: write synthetic test data") { synthetic("seed") }
-            button("DEBUG: delete synthetic test data") { synthetic("clear") }
+            findViewById<View>(R.id.debugSection).visibility = View.VISIBLE
+            findViewById<Button>(R.id.debugSeed).setOnClickListener { synthetic("seed") }
+            findViewById<Button>(R.id.debugClear).setOnClickListener { synthetic("clear") }
         }
-        setContentView(layout)
         refresh()
         handleDebugIntent(intent)
     }
@@ -97,6 +99,36 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (refreshJob?.isActive != true) refresh()
+    }
+
+    private fun requestHealthPermissions() {
+        if (!consent(this).getBoolean("allowed", false)) return
+        if (HealthConnectClient.getSdkStatus(this) != HealthConnectClient.SDK_AVAILABLE) {
+            Log.w(TAG, "grant: HC sdk=${sdkStatusName(HealthConnectClient.getSdkStatus(this))}")
+            Toast.makeText(this, R.string.status_hc_missing_detail, Toast.LENGTH_LONG).show()
+            return
+        }
+        val client = HealthConnectClient.getOrCreate(this)
+        val permissions = metrics.toMutableSet()
+        if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(BG)
+        if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(HISTORY)
+        if (BuildConfig.DEBUG) permissions.addAll(DebugData.writePermissions)
+        request.launch(permissions)
+    }
+
+    private fun confirmStop() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.stop_confirm_title)
+            .setMessage(R.string.stop_confirm_body)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.stop_confirm_yes) { _, _ ->
+                consent(this).edit().putBoolean("allowed", false).commit()
+                WorkManager.getInstance(this).cancelAllWorkByTag("fitmesh")
+                FirebaseAuth.getInstance().signOut()
+                Log.i(TAG, "sharing stopped by user")
+                refresh()
+            }
+            .show()
     }
 
     private fun handleDebugIntent(intent: Intent?) {
@@ -130,13 +162,18 @@ class MainActivity : ComponentActivity() {
     private fun syncNow() {
         if (!consent(this).getBoolean("allowed", false) || syncing) return
         syncing = true
+        syncButton.isEnabled = false
+        syncButton.setText(R.string.syncing)
         lifecycleScope.launch {
+            var code: String? = "UNEXPECTED"
             try {
                 refreshJob?.join() // make sure anonymous sign-in has finished
-                status.append("\n\nSyncing…")
-                Sync.run(this@MainActivity, manual = true)
+                code = Sync.run(this@MainActivity, manual = true)
             } finally {
                 syncing = false
+                syncButton.isEnabled = true
+                syncButton.setText(R.string.sync_now)
+                if (code == null) Toast.makeText(this@MainActivity, R.string.sync_done, Toast.LENGTH_SHORT).show()
                 refresh()
             }
         }
@@ -146,46 +183,71 @@ class MainActivity : ComponentActivity() {
         refreshJob = lifecycleScope.launch { refreshNow() }
     }
 
+    private fun show(vararg views: View, visible: Boolean) = views.forEach { it.visibility = if (visible) View.VISIBLE else View.GONE }
+
+    private fun setStatus(symbol: String, colorRes: Int, title: Int, detail: Int) {
+        statusTitle.text = "$symbol  ${getString(title)}"
+        statusTitle.setTextColor(getColor(colorRes))
+        statusDetail.setText(detail)
+    }
+
+    private fun permRow(view: TextView, label: Int, on: Boolean) {
+        view.text = (if (on) "✓  " else "✗  ") + getString(label)
+        view.setTextColor(getColor(if (on) R.color.text_primary else R.color.critical))
+    }
+
     private suspend fun refreshNow() {
         val prefs = consent(this)
-        if (!prefs.getBoolean("allowed", false)) {
-            status.text = "FitMesh shares your steps, sleep and sync diagnostics with the operator of this family's Firebase project. Only agree if you understand and accept this. Stop sharing at any time; ask the operator to delete previously uploaded records."
-            return
-        }
+        val consented = prefs.getBoolean("allowed", false)
+        show(consentCard, visible = !consented)
+        show(statusCard, permsCard, syncButton, stopButton, visible = consented)
+        if (!consented) return
         try {
             val auth = FirebaseAuth.getInstance()
             val uid = (auth.currentUser ?: auth.signInAnonymously().await().user ?: error("No UID")).uid
+            phoneId.text = uid.takeLast(8)
             val enrollment = firestore.collection("enrollments").document(uid)
             if (!enrollment.get(Source.SERVER).await().exists()) enrollment.set(mapOf("version" to BuildConfig.VERSION_NAME, "createdAt" to FieldValue.serverTimestamp())).await()
-            val approved = try {
-                firestore.collection("devices").document(uid).get(Source.SERVER).await().getBoolean("enabled") == true
-            } catch (e: Exception) { Log.w(TAG, "approval check failed type=${e.javaClass.simpleName}"); null }
+            val approval = try {
+                if (firestore.collection("devices").document(uid).get(Source.SERVER).await().getBoolean("enabled") == true) Approval.APPROVED else Approval.PENDING
+            } catch (e: Exception) { Log.w(TAG, "approval check failed type=${e.javaClass.simpleName}"); Approval.UNKNOWN }
 
             val sdk = HealthConnectClient.getSdkStatus(this)
             val client = if (sdk == HealthConnectClient.SDK_AVAILABLE) HealthConnectClient.getOrCreate(this) else null
             val granted = client?.permissionController?.getGrantedPermissions() ?: emptySet()
             val bgFeature = client?.features?.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+            val historyFeature = client?.features?.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
             // Booleans only; parsed by scripts/hc_status.sh.
-            Log.i(TAG, "hc_status sdk=${sdkStatusName(sdk)} steps=${STEPS in granted} sleep=${SLEEP in granted} background=${BG in granted} history=${HISTORY in granted} bgFeature=$bgFeature approved=$approved")
+            Log.i(TAG, "hc_status sdk=${sdkStatusName(sdk)} steps=${STEPS in granted} sleep=${SLEEP in granted} background=${BG in granted} history=${HISTORY in granted} bgFeature=$bgFeature approved=${approval == Approval.APPROVED}")
             if (BuildConfig.DEBUG) Log.i(TAG, "debug uid=$uid")
 
-            val headline = when (approved) {
-                true -> "Sharing is on."
-                false -> "Waiting for your family organizer to approve this phone."
-                null -> "Couldn't check approval. Check the internet connection."
+            when {
+                client == null -> setStatus("⚠", R.color.critical, R.string.status_failed, R.string.status_hc_missing_detail)
+                approval == Approval.APPROVED -> setStatus("✓", R.color.good, R.string.status_on, R.string.status_on_detail)
+                approval == Approval.PENDING -> setStatus("⏳", R.color.warning, R.string.status_waiting, R.string.status_waiting_detail)
+                else -> setStatus("⚠", R.color.warning, R.string.status_unknown, R.string.status_unknown_detail)
             }
-            fun yn(b: Boolean) = if (b) "yes" else "no"
             val last = prefs.getLong("lastSuccessMillis", 0L)
-            val lastText = if (last == 0L) "never" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(last))
-            val problem = prefs.getString("lastError", null)?.takeIf { it != "NOT_APPROVED" }?.let { "\nLast sync problem: " + (FRIENDLY[it] ?: it) } ?: ""
-            status.text = headline +
-                "\n\nPhone ID: " + uid.takeLast(8) +
-                "\nSteps: " + yn(STEPS in granted) + "   Sleep: " + yn(SLEEP in granted) + "   Background: " + yn(BG in granted) +
-                "\nLast successful sync: " + lastText + problem
+            lastSync.text = if (last == 0L) getString(R.string.never) else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(last))
+            val error = prefs.getString("lastError", null)?.takeIf { it != "NOT_APPROVED" }
+            problem.text = error?.let { "⚠  " + (FRIENDLY[it] ?: "Last sync had a problem ($it).") }
+            show(problem, visible = error != null)
+
+            permRow(findViewById(R.id.permSteps), R.string.perm_steps, STEPS in granted)
+            permRow(findViewById(R.id.permSleep), R.string.perm_sleep, SLEEP in granted)
+            permRow(findViewById(R.id.permBackground), R.string.perm_background, BG in granted)
+            permRow(findViewById(R.id.permHistory), R.string.perm_history, HISTORY in granted)
+            show(findViewById(R.id.permBackground), visible = bgFeature)
+            show(findViewById(R.id.permHistory), visible = historyFeature)
+            val missing = STEPS !in granted || SLEEP !in granted || (bgFeature && BG !in granted) || (historyFeature && HISTORY !in granted)
+            show(grant, grantHint, visible = client != null && missing)
+            show(syncButton, visible = approval == Approval.APPROVED && client != null)
             schedule()
         } catch (e: Exception) {
             Log.w(TAG, "refresh failed type=${e.javaClass.simpleName}")
-            status.text = "Registration or permission check failed. Check internet and project setup."
+            setStatus("⚠", R.color.critical, R.string.status_failed, R.string.status_failed_detail)
+            phoneId.text = "—"
+            show(permsCard, syncButton, visible = false)
         }
     }
 
@@ -199,6 +261,14 @@ class MainActivity : ComponentActivity() {
 class PrivacyActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(TextView(this).apply { text = "FitMesh reads steps and sleep to share with your approved family operator. Stop sharing in FitMesh or revoke access in Health Connect. Contact your operator to delete cloud records."; setPadding(32,32,32,32) })
+        setContentView(android.widget.ScrollView(this).apply {
+            fitsSystemWindows = true
+            addView(TextView(this@PrivacyActivity).apply {
+                setText(R.string.privacy_body)
+                textSize = 17f
+                setPadding(56, 56, 56, 56)
+                setTextColor(getColor(R.color.text_primary))
+            })
+        })
     }
 }

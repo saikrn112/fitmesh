@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FitMesh</string>
+    <string name="tagline">Family health sharing</string>
+
+    <string name="consent_title">Before you start</string>
+    <string name="consent_body">FitMesh shares your daily steps, your sleep and basic phone status (for example, when it last synced) with your family organizer.\n\nYou can stop sharing at any time from this screen. To delete what has already been shared, ask your organizer.</string>
+    <string name="consent_agree">Agree and start</string>
+
+    <string name="status_on">Sharing is on</string>
+    <string name="status_on_detail">Your steps and sleep sync automatically. You don\'t need to open this app.</string>
+    <string name="status_waiting">Waiting for approval</string>
+    <string name="status_waiting_detail">Your family organizer needs to approve this phone. Read them the Phone ID below.</string>
+    <string name="status_unknown">Can\'t check right now</string>
+    <string name="status_unknown_detail">Check the internet connection, then reopen the app.</string>
+    <string name="status_failed">Setup didn\'t finish</string>
+    <string name="status_failed_detail">Check the internet connection and try again. If it keeps happening, tell your organizer.</string>
+    <string name="status_hc_missing_detail">Health Connect isn\'t available or needs an update on this phone.</string>
+
+    <string name="phone_id">Phone ID</string>
+    <string name="last_sync">Last successful sync</string>
+    <string name="never">Not yet</string>
+
+    <string name="permissions">Health permissions</string>
+    <string name="perm_steps">Steps</string>
+    <string name="perm_sleep">Sleep</string>
+    <string name="perm_background">Read in background</string>
+    <string name="perm_history">Read past data</string>
+    <string name="grant">Allow health access</string>
+    <string name="grant_hint">Turn on every switch on the next screen, then come back.</string>
+
+    <string name="sync_now">Sync now</string>
+    <string name="syncing">Syncing…</string>
+    <string name="sync_done">Synced</string>
+    <string name="stop_sharing">Stop sharing</string>
+    <string name="stop_confirm_title">Stop sharing?</string>
+    <string name="stop_confirm_body">FitMesh will stop sending your steps and sleep. Your organizer will need to approve this phone again if you restart.</string>
+    <string name="stop_confirm_yes">Stop sharing</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="developer">Developer (debug build)</string>
+    <string name="debug_seed">Write synthetic test data</string>
+    <string name="debug_clear">Delete synthetic test data</string>
+
+    <string name="footer">Shared only with your family organizer\'s private project.</string>
+    <string name="privacy_body">FitMesh reads your steps and sleep from Health Connect and shares them with your family organizer. To stop, open FitMesh and tap Stop sharing, or remove FitMesh\'s access in Health Connect. Ask your organizer to delete data that was already shared.</string>
+</resources>

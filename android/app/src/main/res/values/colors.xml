@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#2A78D6</color>
+    <color name="bg">#F4F3F0</color>
+    <color name="surface">#FCFCFB</color>
+    <color name="outline">#E3E2DD</color>
+    <color name="text_primary">#0B0B0B</color>
+    <color name="text_secondary">#52514E</color>
+    <!-- status: always paired with a symbol and words -->
+    <color name="good">#0A8A0A</color>
+    <color name="warning">#B87800</color>
+    <color name="critical">#C62F2F</color>
+</resources>
