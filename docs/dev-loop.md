@@ -77,7 +77,7 @@ Signing: Developer ID (notarized when `FITMESH_NOTARY_PROFILE` is set) > Apple D
 Git-ignored secrets (`google-services.json`, `mac/config.json`, `~/.android/debug.keystore`, the OAuth client file) go into one AES-256 encrypted disk image. You choose the password; keep it in your password manager.
 
 ```bash
-scripts/backup_secrets.sh               # -> ~/Personal/important_docs/apps/FitMesh/FitMesh-secrets-<date>.dmg
+scripts/backup_secrets.sh [DEST_DIR]    # or FITMESH_SECRETS_BACKUP_DIR; use a synced folder
 scripts/restore_secrets.sh <file>.dmg   # on a new Mac, after cloning; never overwrites without --force
 ```
 

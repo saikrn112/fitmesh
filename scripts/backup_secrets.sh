@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Back up FitMesh's git-ignored secrets into ONE AES-256 encrypted disk image.
-#   scripts/backup_secrets.sh [DEST_DIR]     (default: ~/Personal/important_docs/apps/FitMesh, Drive-synced)
+#   scripts/backup_secrets.sh [DEST_DIR]     (or set FITMESH_SECRETS_BACKUP_DIR; default ~/Documents/FitMesh-backups)
+# Point it at a synced folder (iCloud/Google Drive) so the backup survives losing this Mac.
 # hdiutil asks YOU for the password (it's never stored by this script). Keep that password in
 # your password manager: without it the backup is unrecoverable.
 #
@@ -13,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-DEST="${1:-$HOME/Personal/important_docs/apps/FitMesh}"
+DEST="${1:-${FITMESH_SECRETS_BACKUP_DIR:-$HOME/Documents/FitMesh-backups}}"
 STAMP="$(date +%Y%m%d-%H%M)"
 OUT="$DEST/FitMesh-secrets-$STAMP.dmg"
 
