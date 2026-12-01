@@ -48,6 +48,18 @@ internal fun sdkStatusName(code: Int) = when (code) {
     else -> "UNKNOWN_$code"
 }
 
+/** Readable Health Connect sleep stage; raw int is kept alongside. light/deep = non-REM. */
+internal fun stageName(type: Int) = when (type) {
+    SleepSessionRecord.STAGE_TYPE_AWAKE -> "awake"
+    SleepSessionRecord.STAGE_TYPE_SLEEPING -> "sleeping"
+    SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> "out_of_bed"
+    SleepSessionRecord.STAGE_TYPE_LIGHT -> "light"
+    SleepSessionRecord.STAGE_TYPE_DEEP -> "deep"
+    SleepSessionRecord.STAGE_TYPE_REM -> "rem"
+    SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> "awake_in_bed"
+    else -> "unknown"
+}
+
 /** Short, safe error codes. Never contain health values, stack traces or personal data. */
 internal class SyncError(val code: String) : Exception(code)
 
@@ -159,8 +171,9 @@ internal object Sync {
         }
         val sleep = mutableListOf<SleepSessionRecord>()
         if (doSleep) {
-            // One window for the whole period so sessions crossing midnight are read once.
-            val range = TimeRangeFilter.between(today.minusDays(DAYS - 1).atStartOfDay(zone).toInstant(), today.plusDays(1).atStartOfDay(zone).toInstant())
+            // One window for the whole period so sessions crossing midnight are read once. Starts a day
+            // early so a night that began the evening before the oldest day is included.
+            val range = TimeRangeFilter.between(today.minusDays(DAYS).atStartOfDay(zone).toInstant(), today.plusDays(1).atStartOfDay(zone).toInstant())
             var page: String? = null
             do {
                 val response = hc { client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, timeRangeFilter = range, pageToken = page)) }
@@ -184,7 +197,7 @@ internal object Sync {
                 "start" to record.startTime.toString(),
                 "end" to record.endTime.toString(),
                 "source" to record.metadata.dataOrigin.packageName,
-                "stages" to record.stages.map { mapOf("start" to it.startTime.toString(), "end" to it.endTime.toString(), "type" to it.stage) },
+                "stages" to record.stages.map { mapOf("start" to it.startTime.toString(), "end" to it.endTime.toString(), "type" to it.stage, "stage" to stageName(it.stage)) },
                 "fetchedAt" to FieldValue.serverTimestamp(),
             )).await()
         }

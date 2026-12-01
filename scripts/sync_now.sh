@@ -7,7 +7,7 @@ source scripts/env.sh
 source scripts/device.sh
 adb -s "$ANDROID_SERIAL" shell dumpsys package "$FM_PKG" | grep -q 'DEBUGGABLE' \
   || { echo "installed FitMesh is not a debug build; use the Sync now button" >&2; exit 1; }
-since=$(adb -s "$ANDROID_SERIAL" shell date +'%m-%d %H:%M:%S.000' | tr -d '\r')
+since=$(adb -s "$ANDROID_SERIAL" shell "date +'%m-%d %H:%M:%S.000'" | tr -d '\r')
 adb -s "$ANDROID_SERIAL" shell am start -n "$FM_ACTIVITY" --ez org.fitmesh.app.debug.SYNC_NOW true >/dev/null
 echo "sync requested at device time $since; waiting (up to ${WAIT:-150}s)..."
 for _ in $(seq 1 "${WAIT:-150}"); do

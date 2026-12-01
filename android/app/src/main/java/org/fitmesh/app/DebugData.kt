@@ -24,7 +24,7 @@ internal object DebugData {
         HealthPermission.getWritePermission(SleepSessionRecord::class),
     )
     private const val DAYS = 7L
-    private const val VERSION = 1L
+    private const val VERSION = 2L
 
     private fun stepsId(date: LocalDate) = "fitmesh-synthetic-steps-$date"
     private fun sleepId(date: LocalDate) = "fitmesh-synthetic-sleep-$date"
@@ -51,11 +51,14 @@ internal object DebugData {
                 if (zEnd.toInstant().isBefore(java.time.Instant.now())) {
                     val t = zStart.toInstant()
                     fun at(h: Long) = t.plusSeconds(h * 3600)
+                    // Light/deep (non-REM), REM cycles plus a short awake spell.
                     val stages = listOf(
-                        SleepSessionRecord.Stage(at(0), at(2), SleepSessionRecord.STAGE_TYPE_LIGHT),
-                        SleepSessionRecord.Stage(at(2), at(4), SleepSessionRecord.STAGE_TYPE_DEEP),
-                        SleepSessionRecord.Stage(at(4), at(6), SleepSessionRecord.STAGE_TYPE_REM),
-                        SleepSessionRecord.Stage(at(6), at(8), SleepSessionRecord.STAGE_TYPE_LIGHT),
+                        SleepSessionRecord.Stage(at(0), at(1), SleepSessionRecord.STAGE_TYPE_LIGHT),
+                        SleepSessionRecord.Stage(at(1), at(3), SleepSessionRecord.STAGE_TYPE_DEEP),
+                        SleepSessionRecord.Stage(at(3), at(4), SleepSessionRecord.STAGE_TYPE_REM),
+                        SleepSessionRecord.Stage(at(4), at(5), SleepSessionRecord.STAGE_TYPE_AWAKE),
+                        SleepSessionRecord.Stage(at(5), at(7), SleepSessionRecord.STAGE_TYPE_LIGHT),
+                        SleepSessionRecord.Stage(at(7), at(8), SleepSessionRecord.STAGE_TYPE_REM),
                     )
                     add(SleepSessionRecord(zStart.toInstant(), zStart.offset, zEnd.toInstant(), zEnd.offset,
                         metadata = Metadata.manualEntry(sleepId(date), VERSION),
