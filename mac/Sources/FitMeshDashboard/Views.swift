@@ -282,6 +282,22 @@ struct StatusTiles: View {
                     freshness("Sleep", s.sleepNewestAt, staleAfter: 36 * 3600)
                 }.font(.callout)
             } detail: { Text("newest data from the watch") }
+            Tile(title: "Background runs") {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("Last run: \(s.lastRunAt.map { $0.formatted(.relative(presentation: .named)) } ?? "not reported")\(s.lastRunResult.map { " · \(DeviceHealth.describe($0 == "OK" ? "OK" : $0))" } ?? "")",
+                          systemImage: "clock.arrow.circlepath")
+                    if let n = s.interruptedCount, n > 0 {
+                        Label("Killed by phone: \(n)×\(s.lastInterruptedAt.map { ", last \($0.formatted(.relative(presentation: .named)))" } ?? "")",
+                              systemImage: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning)
+                    }
+                    if let b = s.standbyBucket {
+                        let slow = b == "RARE" || b == "RESTRICTED"
+                        Label("Android priority: \(b.lowercased().replacingOccurrences(of: "_", with: " "))\(slow ? " (runs delayed)" : "")",
+                              systemImage: slow ? "tortoise.fill" : "hare")
+                            .foregroundStyle(slow ? Palette.warning : Color.primary)
+                    }
+                }.font(.callout)
+            } detail: { EmptyView() }
             Tile(title: "Phone settings") {
                 VStack(alignment: .leading, spacing: 2) {
                     setting("Battery unrestricted", s.batteryUnrestricted)

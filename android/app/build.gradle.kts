@@ -44,16 +44,20 @@ android {
         // Synthetic-data developer tools are opt-in: ./gradlew -Pfitmesh.devtools=true (scripts: FITMESH_DEVTOOLS=1).
         // Default debug builds are participant-safe: no developer card, no Health Connect WRITE permissions.
         val devTools = (project.findProperty("fitmesh.devtools") as String?) == "true"
+        // Release channel: "play" (store updates it; no self-updater, per Play policy) or "direct"
+        // (sideloaded release that updates itself until Play takes over). Same signing key for both.
+        val channel = (project.findProperty("fitmesh.channel") as String?) ?: "play"
         getByName("debug") {
             buildConfigField("boolean", "DEV_TOOLS", devTools.toString())
             buildConfigField("boolean", "SELF_UPDATE", "true") // sideloaded builds update themselves
         }
         getByName("release") {
             buildConfigField("boolean", "DEV_TOOLS", "false")
-            buildConfigField("boolean", "SELF_UPDATE", "false") // Play updates it
+            buildConfigField("boolean", "SELF_UPDATE", (channel == "direct").toString())
             signingConfigs.findByName("release")?.let { signingConfig = it }
         }
         if (devTools) sourceSets.getByName("debug").manifest.srcFile("src/devtools/AndroidManifest.xml")
+        if (channel == "play") sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     }
 }
 dependencies {

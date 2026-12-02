@@ -72,10 +72,13 @@ service cloud.firestore {
           'heartbeat', 'version', 'trigger', 'hcStatus',
           'stepsPermission', 'sleepPermission', 'backgroundPermission', 'historyPermission',
           'lastError', 'lastErrorAt', 'lastSuccessfulUpload', 'stepsDocs', 'sleepDocs',
-          'stepsNewestAt', 'sleepNewestAt', 'batteryUnrestricted', 'hibernationExempt', 'notificationsAllowed'])
+          'stepsNewestAt', 'sleepNewestAt', 'batteryUnrestricted', 'hibernationExempt', 'notificationsAllowed',
+          'lastRunAt', 'lastRunResult', 'interruptedCount', 'lastInterruptedAt', 'standbyBucket'])
         && optTs(d, 'heartbeat') && optTs(d, 'lastErrorAt') && optTs(d, 'lastSuccessfulUpload')
         && optTs(d, 'stepsNewestAt') && optTs(d, 'sleepNewestAt')
         && optBool(d, 'batteryUnrestricted') && optBool(d, 'hibernationExempt') && optBool(d, 'notificationsAllowed')
+        && optTs(d, 'lastRunAt') && optTs(d, 'lastInterruptedAt') && optCount(d, 'interruptedCount')
+        && optStr(d, 'lastRunResult', 32) && optStr(d, 'standbyBucket', 16)
         && optStr(d, 'version', 32) && optStr(d, 'trigger', 16) && optStr(d, 'hcStatus', 32)
         && optStr(d, 'lastError', 32)
         && optBool(d, 'stepsPermission') && optBool(d, 'sleepPermission')

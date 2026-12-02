@@ -30,6 +30,11 @@ struct DeviceStatus {
     var batteryUnrestricted: Bool?
     var hibernationExempt: Bool?
     var notificationsAllowed: Bool?
+    var lastRunAt: Date?
+    var lastRunResult: String?
+    var interruptedCount: Int?
+    var lastInterruptedAt: Date?
+    var standbyBucket: String?
 
     init(_ f: Fields) {
         heartbeat = ISO.date(f["heartbeat"])
@@ -48,6 +53,11 @@ struct DeviceStatus {
         batteryUnrestricted = f["batteryUnrestricted"] as? Bool
         hibernationExempt = f["hibernationExempt"] as? Bool
         notificationsAllowed = f["notificationsAllowed"] as? Bool
+        lastRunAt = ISO.date(f["lastRunAt"])
+        lastRunResult = f["lastRunResult"] as? String
+        interruptedCount = f["interruptedCount"] as? Int
+        lastInterruptedAt = ISO.date(f["lastInterruptedAt"])
+        standbyBucket = f["standbyBucket"] as? String
     }
 }
 
@@ -190,6 +200,7 @@ enum DeviceHealth {
             "QUOTA_EXCEEDED": "Firebase daily limit reached",
             "NETWORK_TIMEOUT": "No internet", "NETWORK_UNAVAILABLE": "No internet",
             "UPLOAD_FAILED": "Upload didn't finish",
+            "OK": "ok", "NOT_APPROVED": "Waiting for approval", "UNEXPECTED": "Unexpected error",
         ][code] ?? code
     }
 
@@ -218,6 +229,17 @@ enum DeviceHealth {
         case .awaitingFirstSync: "Approved · waiting for first sync"
         }
     }
+}
+
+extension DeviceHealth {
+    /// Stable key for change detection (notifications fire when this changes).
+    var key: String {
+        switch self {
+        case .ok: "ok"; case .stale: "stale"; case .problem(let c): "problem:\(c)"; case .paused: "paused"
+        case .awaitingFirstSync: "awaiting"; case .watchStale: "watchStale"
+        }
+    }
+    var isAlert: Bool { switch self { case .stale, .problem, .watchStale: true; default: false } }
 }
 
 extension DeviceData {

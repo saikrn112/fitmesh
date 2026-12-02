@@ -93,6 +93,12 @@ internal object Sync {
         val device = firestore.collection("devices").document(uid)
         val status = device.collection("status").document("current")
         Log.i(TAG, "sync start trigger=$trigger")
+        RunJournal.begin(ctx, trigger)
+        try { return runJournaled(ctx, prefs, device, status, manual, trigger) } finally { RunJournal.end(ctx) }
+    }
+
+    private suspend fun runJournaled(ctx: Context, prefs: android.content.SharedPreferences, device: DocumentReference,
+                                     status: DocumentReference, manual: Boolean, trigger: String): String? {
         var uploaded = false
         val code = try {
             withTimeout(RUN_TIMEOUT_MS) { syncOnce(ctx, device, status, manual, trigger) }.also { uploaded = true }
@@ -125,6 +131,7 @@ internal object Sync {
                     "heartbeat" to FieldValue.serverTimestamp(),
                     "lastError" to code,
                     "lastErrorAt" to FieldValue.serverTimestamp(),
+                    "lastRunResult" to code,
                     "trigger" to trigger,
                 ), SetOptions.merge()).await()
             }
@@ -170,7 +177,13 @@ internal object Sync {
             "historyPermission" to (HISTORY in granted),
             "batteryUnrestricted" to battery,
             "notificationsAllowed" to notifications,
-        ) + (if (hibernationExempt != null) mapOf("hibernationExempt" to hibernationExempt) else emptyMap()),
+            // Run journal + background category: explains gaps ("killed mid-sync", "rarely run").
+            "lastRunAt" to FieldValue.serverTimestamp(),
+            "interruptedCount" to RunJournal.interruptedCount(ctx),
+            "standbyBucket" to RunJournal.standbyBucket(ctx),
+        ) + (if (hibernationExempt != null) mapOf("hibernationExempt" to hibernationExempt) else emptyMap())
+          + (consent(ctx).getLong("lastInterruptedMillis", 0L).takeIf { it > 0 }
+                ?.let { mapOf("lastInterruptedAt" to Timestamp(java.util.Date(it))) } ?: emptyMap()),
             SetOptions.merge()).await()
 
         val approval = device.get(Source.SERVER).await()
@@ -230,6 +243,7 @@ internal object Sync {
 
         val done = mutableMapOf<String, Any>(
             "lastSuccessfulUpload" to FieldValue.serverTimestamp(),
+            "lastRunResult" to (if (missing) "PERMISSION_MISSING" else "OK"),
             "stepsDocs" to steps.size,
             "sleepDocs" to sleep.size,
         )

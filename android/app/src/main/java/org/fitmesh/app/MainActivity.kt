@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
             findViewById<Button>(R.id.debugClear).setOnClickListener { synthetic("clear") }
         }
         refresh()
+        Watchdog.schedule(this)
         handleDebugIntent(intent)
     }
 
@@ -175,11 +176,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDebugIntent(intent: Intent?) {
+        // Watchdog notification tapped: sync now in the foreground (not subject to background limits).
+        if (intent?.getBooleanExtra(Watchdog.EXTRA_FOREGROUND_SYNC, false) == true) {
+            intent.removeExtra(Watchdog.EXTRA_FOREGROUND_SYNC)
+            Log.i(TAG, "foreground sync from watchdog notice")
+            syncNow()
+        }
         if (intent?.getBooleanExtra(Updater.EXTRA_INSTALL, false) == true) {
             intent.removeExtra(Updater.EXTRA_INSTALL)
             startUpdateInstall()
         }
         if (!BuildConfig.DEBUG || intent == null) return
+        // Debug only: pretend the last upload was 13 h ago and run the watchdog (shows its notice).
+        if (intent.getBooleanExtra("org.fitmesh.app.debug.WATCHDOG_TEST", false)) {
+            intent.removeExtra("org.fitmesh.app.debug.WATCHDOG_TEST")
+            consent(this).edit().putLong("lastSuccessMillis", System.currentTimeMillis() - 13 * 3600_000L)
+                .remove("lastWatchdogNotice").apply()
+            Watchdog.check(this)
+        }
         if (BuildConfig.DEV_TOOLS) intent.getStringExtra(EXTRA_SYNTHETIC)?.let { op ->
             intent.removeExtra(EXTRA_SYNTHETIC)
             Log.i(TAG, "debug synthetic requested op=$op")

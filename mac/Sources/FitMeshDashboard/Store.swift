@@ -75,6 +75,35 @@ final class Store {
         }
     }
 
+    /// macOS notification when a phone's health changes (e.g. "Mom: no sync for 6 h", then "syncing again").
+    /// Needs the app running; stale alerts wait until a phone has been quiet for 6 h to avoid noise.
+    private func notifyHealthChanges(_ devices: [DeviceData]) {
+        let key = "lastHealth"
+        var last = UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+        var messages: [(String, String)] = []
+        for d in devices {
+            var h = d.health
+            if case .stale(let hb) = h, let hb, Date().timeIntervalSince(hb) < 6 * 3600 { h = .ok } // not yet worth an alert
+            let prev = last[d.id]
+            last[d.id] = h.key
+            guard let prev, prev != h.key else { continue }
+            if h.isAlert { messages.append(("\(d.label): \(h.title)", "Open FitMesh for details.")) }
+            else if case .ok = h, prev.hasPrefix("problem") || prev == "stale" || prev == "watchStale" {
+                messages.append(("\(d.label) is syncing again", "Back to normal."))
+            }
+        }
+        UserDefaults.standard.set(last, forKey: key)
+        guard !messages.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            for (title, body) in messages {
+                let c = UNMutableNotificationContent(); c.title = title; c.body = body; c.sound = .default
+                center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+            }
+        }
+    }
+
     func signOut() async {
         await auth?.signOut()
         account = nil
@@ -160,6 +189,7 @@ final class Store {
             let approved = Set(loaded.map(\.id))
             pending = try await client.list("enrollments").map(\.id).filter { !approved.contains($0) }
             notifyNewPending(pending)
+            notifyHealthChanges(loaded)
             devices = loaded.sorted { $0.label < $1.label }
             pulledAt = Date()
             access = .ready
