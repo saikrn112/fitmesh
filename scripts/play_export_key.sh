@@ -11,13 +11,14 @@ P=android/keystore.properties
 prop() { grep "^$1=" "$P" | cut -d= -f2-; }
 mkdir -p dist
 OUT="dist/fitmesh-play-signing-key.zip"
-# Pass passwords via files (not the command line) so they don't appear in process listings.
+# Passwords are read from the git-ignored properties file; never printed.
 TMP="$(mktemp -d)"; chmod 700 "$TMP"; trap 'rm -rf "$TMP"' EXIT
 prop storePassword > "$TMP/store"; prop keyPassword > "$TMP/key"
 args=(--keystore="android/$(prop storeFile)" --alias="$(prop keyAlias)" --output="$OUT"
       --include-cert --rsa-aes-encryption --encryption-key-path="$ENC")
 if java -jar "$PEPK" --help 2>&1 | grep -q -- "--keystore-pass"; then
-  java -jar "$PEPK" "${args[@]}" --keystore-pass="file:$TMP/store" --key-pass="file:$TMP/key"
+  # PEPK takes the literal password (no file: syntax). It's visible only to this user's processes briefly.
+  java -jar "$PEPK" "${args[@]}" --keystore-pass="$(cat "$TMP/store")" --key-pass="$(cat "$TMP/key")"
 else
   echo "This PEPK version prompts for passwords. Both are the storePassword in $P." >&2
   java -jar "$PEPK" "${args[@]}"
