@@ -25,7 +25,7 @@ android {
     defaultConfig {
         applicationId = "org.fitmesh.app"
         minSdk = 28
-        targetSdk = 35
+        targetSdk = 36
         versionCode = gitCommitCount
         versionName = "0.2.$gitCommitCount"
     }
