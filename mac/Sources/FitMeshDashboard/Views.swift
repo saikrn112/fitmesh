@@ -73,7 +73,7 @@ struct ContentView: View {
                 if store.loading { ProgressView().controlSize(.small) }
             }
             ToolbarItem {
-                Button { Task { await store.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                Button { Task { await store.refresh(full: true) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     .help("Refresh (⌘R)")
             }
         }

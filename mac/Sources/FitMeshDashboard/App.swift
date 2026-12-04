@@ -19,7 +19,7 @@ struct FitMeshDashboardApp: App {
         }
         .commands {
             CommandGroup(after: .toolbar) {
-                Button("Refresh") { Task { await store.refresh() } }
+                Button("Refresh") { Task { await store.refresh(full: true) } }
                     .keyboardShortcut("r", modifiers: .command)
             }
         }

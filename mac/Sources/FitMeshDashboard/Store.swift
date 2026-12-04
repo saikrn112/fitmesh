@@ -143,7 +143,10 @@ final class Store {
         if newest > .distantPast { cursor[uid] = newest }
     }
 
-    func refresh() async {
+    /// full: re-fetch the recent window for every device (manual ⌘R / Refresh button);
+    /// otherwise incremental (records changed since the last look, only after a new upload).
+    func refresh(full: Bool = false) async {
+        if full { cursor.removeAll(); loadedUpload.removeAll() }
         guard let auth, let config else { access = .unconfigured; return }
         guard access != .signingIn else { return }
         loading = true
