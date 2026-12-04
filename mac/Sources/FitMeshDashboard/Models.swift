@@ -121,6 +121,7 @@ struct Night: Identifiable {
     let start: Date
     let end: Date
     let source: String
+    let modifiedAt: Date?
     let minutes: [Stage: Double]
     let segments: [Segment]
     let timeline: [TimedStage]
@@ -137,6 +138,7 @@ struct Night: Identifiable {
         guard let start = ISO.date(f["start"]), let end = ISO.date(f["end"]) else { return nil }
         self.id = id; self.start = start; self.end = end
         source = f["source"] as? String ?? "?"
+        modifiedAt = ISO.date(f["modifiedAt"])
         var totals: [Stage: Double] = [:]
         var timed: [TimedStage] = []
         let stages = f["stages"] as? [Any] ?? []

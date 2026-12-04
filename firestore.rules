@@ -98,12 +98,13 @@ service cloud.firestore {
 
     function validSleep(id, d) {
       return id.matches('^[0-9a-f]{64}$')
-        && d.keys().hasOnly(['start', 'end', 'source', 'stages', 'fetchedAt'])
+        && d.keys().hasOnly(['start', 'end', 'source', 'stages', 'fetchedAt', 'modifiedAt'])
         && d.keys().hasAll(['start', 'end', 'source', 'stages', 'fetchedAt'])
         && d.start is string && d.start.size() <= 40
         && d.end is string && d.end.size() <= 40
         && d.source is string && d.source.size() <= 128
         && d.stages is list && d.stages.size() <= 500
+        && (!('modifiedAt' in d) || (d.modifiedAt is string && d.modifiedAt.size() <= 40))
         && d.fetchedAt == request.time;
     }
   }

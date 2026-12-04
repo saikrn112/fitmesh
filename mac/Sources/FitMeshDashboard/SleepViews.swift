@@ -7,18 +7,37 @@ struct SleepDay: Identifiable {
     let windowStart: Date
     let sessions: [Night]        // chronological
     var label: String { windowStart.addingTimeInterval(24 * 3600 - 1).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
-    /// All sessions' stages merged into one non-overlapping timeline. Sources (e.g. Samsung Health)
-    /// can write overlapping sessions; each minute counts once (the earliest-starting segment wins).
+    /// One non-overlapping timeline. Sources (e.g. Samsung Health) can keep several overlapping
+    /// versions of the same night with different stage scoring, so we never mix them: sessions are
+    /// taken in priority order (most recently modified, then longest) and each later session only
+    /// fills time the earlier ones don't cover. Stages for any stretch come from a single recording.
     var timeline: [TimedStage] {
-        var out: [TimedStage] = []
-        var covered = Date.distantPast
-        for seg in sessions.flatMap(\.timeline).sorted(by: { $0.start < $1.start }) {
-            guard seg.end > covered else { continue }
-            let start = max(seg.start, covered)
-            out.append(start == seg.start ? seg : TimedStage(stage: seg.stage, start: start, end: seg.end))
-            covered = seg.end
+        let ordered = sessions.sorted {
+            switch ($0.modifiedAt, $1.modifiedAt) {
+            case let (a?, b?) where a != b: return a > b
+            default: return $0.inBedMinutes > $1.inBedMinutes
+            }
         }
-        return out
+        var covered: [(Date, Date)] = []
+        var out: [TimedStage] = []
+        for session in ordered {
+            for seg in session.timeline {
+                // Subtract already-covered spans from this segment.
+                var pieces = [(seg.start, seg.end)]
+                for (cs, ce) in covered {
+                    pieces = pieces.flatMap { (a, b) -> [(Date, Date)] in
+                        if ce <= a || cs >= b { return [(a, b)] }
+                        var r: [(Date, Date)] = []
+                        if cs > a { r.append((a, cs)) }
+                        if ce < b { r.append((ce, b)) }
+                        return r
+                    }
+                }
+                out += pieces.filter { $0.1 > $0.0 }.map { TimedStage(stage: seg.stage, start: $0.0, end: $0.1) }
+            }
+            covered.append((session.start, session.end))
+        }
+        return out.sorted { $0.start < $1.start }
     }
     var minutes: [Stage: Double] {
         timeline.reduce(into: [:]) { acc, seg in acc[seg.stage, default: 0] += seg.minutes }

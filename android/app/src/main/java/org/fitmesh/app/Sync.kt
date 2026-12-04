@@ -292,6 +292,9 @@ internal object Sync {
         "end" to record.endTime.toString(),
         "source" to record.metadata.dataOrigin.packageName,
         "stages" to record.stages.map { mapOf("start" to it.startTime.toString(), "end" to it.endTime.toString(), "type" to it.stage, "stage" to stageName(it.stage)) },
+        // When the source last (re)wrote this session; lets the dashboard prefer a re-analysed version
+        // over an older overlapping one (Samsung Health keeps both).
+        "modifiedAt" to record.metadata.lastModifiedTime.toString(),
     )
 
     private fun sleepKey(record: SleepSessionRecord) = MessageDigest.getInstance("SHA-256")
