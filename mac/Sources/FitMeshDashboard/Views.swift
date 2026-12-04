@@ -86,9 +86,9 @@ struct ContentView: View {
             if selection == nil || !ids.contains(selection!) { selection = ids.first }
         }
         .task {
-            // Auto-refresh every 5 minutes while the window is open.
+            // Auto-refresh every 2 minutes while the window is open (incremental, a few reads each).
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(300))
+                try? await Task.sleep(for: .seconds(120))
                 await store.refresh()
             }
         }
