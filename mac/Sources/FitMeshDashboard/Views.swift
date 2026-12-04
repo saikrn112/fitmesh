@@ -98,7 +98,7 @@ struct ContentView: View {
         if let error = store.error {
             ContentUnavailableView("Couldn't load data", systemImage: "exclamationmark.triangle", description: Text(error))
         } else if let device = store.devices.first(where: { $0.id == selection }) ?? store.devices.first {
-            DeviceDetail(device: device)
+            DeviceDetail(device: device).id(device.id)
         } else if store.loading {
             ProgressView("Loading…")
         } else {
@@ -222,7 +222,36 @@ struct NotAdminView: View {
 }
 
 struct DeviceDetail: View {
+    @Environment(Store.self) private var store
     let device: DeviceData
+    /// Last day shown (inclusive); the charts show the 14 days ending here.
+    @State private var windowEnd = Calendar.current.startOfDay(for: Date())
+
+    private func shift(_ days: Int) {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        windowEnd = min(today, cal.date(byAdding: .day, value: days, to: windowEnd)!)
+        let from = cal.date(byAdding: .day, value: -13, to: windowEnd)!
+        Task { await store.ensureHistory(uid: device.id, from: from) }
+    }
+
+    private var pager: some View {
+        let cal = Calendar.current
+        let start = cal.date(byAdding: .day, value: -13, to: windowEnd)!
+        let atToday = cal.isDateInToday(windowEnd)
+        return HStack(spacing: 10) {
+            Button { shift(-14) } label: { Label("Earlier", systemImage: "chevron.left") }
+                .keyboardShortcut(.leftArrow, modifiers: [.command])
+            Text("\(start.formatted(.dateTime.day().month(.abbreviated))) – \(windowEnd.formatted(.dateTime.day().month(.abbreviated).year()))")
+                .font(.callout.weight(.medium)).monospacedDigit().frame(minWidth: 170)
+            Button { shift(14) } label: { Label("Later", systemImage: "chevron.right") }
+                .labelStyle(.titleAndIcon).disabled(atToday)
+                .keyboardShortcut(.rightArrow, modifiers: [.command])
+            if !atToday { Button("Today") { windowEnd = cal.startOfDay(for: Date()) } }
+            Spacer()
+        }
+        .controlSize(.regular)
+    }
 
     var body: some View {
         ScrollView {
@@ -238,8 +267,9 @@ struct DeviceDetail: View {
                     Text(device.id).font(.caption).monospaced().foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 StatusTiles(device: device)
-                StepsCard(steps: device.steps)
-                SleepCard(nights: device.nights)
+                pager
+                StepsCard(steps: device.steps, windowEnd: windowEnd)
+                SleepCard(nights: device.nights, windowEnd: windowEnd)
                 Text("Read-only view of Firestore. Missing days are gaps, never zero. Sleep stages are estimates from the source app.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -395,12 +425,13 @@ struct Card<Content: View>: View {
 
 struct StepsCard: View {
     let steps: [StepDay]
+    let windowEnd: Date
     @State private var showTable = false
     @State private var selectedDay: Date?
 
     private var domain: ClosedRange<Date> {
         let cal = Calendar.current
-        let last = cal.startOfDay(for: steps.last?.day ?? Date())
+        let last = cal.startOfDay(for: windowEnd)
         let first = cal.date(byAdding: .day, value: -13, to: last)!
         return first...cal.date(byAdding: .day, value: 1, to: last)!
     }

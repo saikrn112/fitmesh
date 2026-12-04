@@ -104,6 +104,35 @@ final class Store {
         }
     }
 
+    /// Paging back: make sure records from `from` onwards are loaded (fetches a month at a time).
+    func ensureHistory(uid: String, from: Date) async {
+        guard let auth, let config, let have = loadedFrom[uid], from < have else { return }
+        let start = Calendar.current.date(byAdding: .day, value: -30, to: from)!
+        do {
+            guard let session = try await auth.currentSession() else { return }
+            let client = FirestoreClient(project: config.projectId, token: session.idToken)
+            let parent = "devices/\(uid)"
+            let iso = ISO8601DateFormatter()
+            async let s = client.queryRange(parent: parent, collection: "steps", field: "date",
+                                            lower: ["stringValue": ISO.day.string(from: start)], upper: ["stringValue": ISO.day.string(from: have)])
+            async let n = client.queryRange(parent: parent, collection: "sleep", field: "end",
+                                            lower: ["stringValue": iso.string(from: start)], upper: ["stringValue": iso.string(from: have)])
+            let (steps, sleep) = try await (s, n)
+            let keepCursor = cursor[uid]
+            merge(uid: uid, steps: steps, sleep: sleep)
+            cursor[uid] = keepCursor ?? cursor[uid] // older records must not move the "changed since" cursor
+            loadedFrom[uid] = start
+            devices = devices.map { d in
+                guard d.id == uid else { return d }
+                return DeviceData(id: d.id, label: d.label, enabled: d.enabled, metrics: d.metrics, status: d.status,
+                                  steps: (stepCache[uid] ?? [:]).values.sorted { $0.date < $1.date },
+                                  nights: (sleepCache[uid] ?? [:]).values.sorted { $0.end > $1.end })
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     func signOut() async {
         await auth?.signOut()
         account = nil
@@ -119,6 +148,7 @@ final class Store {
     private var sleepCache: [String: [String: Night]] = [:]
     private var cursor: [String: Date] = [:]
     private var loadedUpload: [String: Date] = [:]
+    private var loadedFrom: [String: Date] = [:]   // oldest day fetched per device
     private static let initialDays = 60
 
     private static let isoFrac: ISO8601DateFormatter = {
@@ -146,7 +176,7 @@ final class Store {
     /// full: re-fetch the recent window for every device (manual ⌘R / Refresh button);
     /// otherwise incremental (records changed since the last look, only after a new upload).
     func refresh(full: Bool = false) async {
-        if full { cursor.removeAll(); loadedUpload.removeAll() }
+        if full { cursor.removeAll(); loadedUpload.removeAll(); loadedFrom.removeAll() }
         guard let auth, let config else { access = .unconfigured; return }
         guard access != .signingIn else { return }
         loading = true
@@ -178,6 +208,7 @@ final class Store {
                                                value: ["stringValue": ISO8601DateFormatter().string(from: cutoff)])
                     merge(uid: uid, steps: try await s, sleep: try await n)
                     loadedUpload[uid] = status.lastSuccessfulUpload
+                    loadedFrom[uid] = cutoff
                     if cursor[uid] == nil { cursor[uid] = Date() } // no data yet: later uploads arrive incrementally
                 }
                 loaded.append(DeviceData(

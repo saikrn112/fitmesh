@@ -76,6 +76,11 @@ struct FirestoreClient {
     /// Structured query on a subcollection, e.g. steps where date >= X, or fetchedAt > T.
     /// Billed per returned document (minimum one read), so the dashboard asks only for what changed.
     func query(parent: String, collection: String, field: String, op: String, value: Fields) async throws -> [FirestoreDoc] {
+        try await run(parent: parent, collection: collection,
+                      filter: ["fieldFilter": ["field": ["fieldPath": field], "op": op, "value": value]])
+    }
+
+    private func run(parent: String, collection: String, filter: Fields) async throws -> [FirestoreDoc] {
         guard let url = URL(string: "\(base)/\(parent):runQuery") else { throw FirestoreError.badResponse }
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.httpMethod = "POST"
@@ -83,7 +88,7 @@ struct FirestoreClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["structuredQuery": [
             "from": [["collectionId": collection]],
-            "where": ["fieldFilter": ["field": ["fieldPath": field], "op": op, "value": value]],
+            "where": filter,
         ]])
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -95,6 +100,14 @@ struct FirestoreClient {
             return FirestoreDoc(id: String(name.split(separator: "/").last ?? ""),
                                 fields: Self.plainFields(doc["fields"] as? Fields ?? [:]))
         }
+    }
+
+    /// Range query on one field: lower <= field < upper.
+    func queryRange(parent: String, collection: String, field: String, lower: Fields, upper: Fields) async throws -> [FirestoreDoc] {
+        try await run(parent: parent, collection: collection, filter: ["compositeFilter": ["op": "AND", "filters": [
+            ["fieldFilter": ["field": ["fieldPath": field], "op": "GREATER_THAN_OR_EQUAL", "value": lower]],
+            ["fieldFilter": ["field": ["fieldPath": field], "op": "LESS_THAN", "value": upper]],
+        ]]])
     }
 
     func document(_ path: String) async throws -> Fields? {

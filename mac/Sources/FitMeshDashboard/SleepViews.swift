@@ -32,13 +32,16 @@ struct SleepDay: Identifiable {
 
 struct SleepCard: View {
     let nights: [Night]
+    let windowEnd: Date
     @State private var showTable = false
     @AppStorage("sleepTimeline") private var timeline = true
 
-    /// Group only the last ~16 days (the backfill can hold years of sessions).
+    /// The 14 sleep days ending at `windowEnd` (only nearby sessions are grouped; history can be years).
     private var days: [SleepDay] {
-        let cutoff = Date().addingTimeInterval(-16 * 86400)
-        return Array(SleepDay.group(nights.filter { $0.end >= cutoff }).prefix(14))
+        let cal = Calendar.current
+        let upper = cal.date(bySettingHour: 18, minute: 0, second: 0, of: windowEnd)!
+        let lower = cal.date(byAdding: .day, value: -14, to: upper)!
+        return Array(SleepDay.group(nights.filter { $0.end > lower && $0.end <= upper }).prefix(14))
     }
     private var stagesPresent: [Stage] { Stage.allCases.filter { s in days.contains { ($0.minutes[s] ?? 0) > 0 } } }
 
