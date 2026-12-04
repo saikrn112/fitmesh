@@ -7,11 +7,27 @@ struct SleepDay: Identifiable {
     let windowStart: Date
     let sessions: [Night]        // chronological
     var label: String { windowStart.addingTimeInterval(24 * 3600 - 1).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
-    var timeline: [TimedStage] { sessions.flatMap(\.timeline) }
-    var minutes: [Stage: Double] {
-        sessions.reduce(into: [:]) { acc, n in for (k, v) in n.minutes { acc[k, default: 0] += v } }
+    /// All sessions' stages merged into one non-overlapping timeline. Sources (e.g. Samsung Health)
+    /// can write overlapping sessions; each minute counts once (the earliest-starting segment wins).
+    var timeline: [TimedStage] {
+        var out: [TimedStage] = []
+        var covered = Date.distantPast
+        for seg in sessions.flatMap(\.timeline).sorted(by: { $0.start < $1.start }) {
+            guard seg.end > covered else { continue }
+            let start = max(seg.start, covered)
+            out.append(start == seg.start ? seg : TimedStage(stage: seg.stage, start: start, end: seg.end))
+            covered = seg.end
+        }
+        return out
     }
-    var asleepMinutes: Double { sessions.reduce(0) { $0 + $1.asleepMinutes } }
+    var minutes: [Stage: Double] {
+        timeline.reduce(into: [:]) { acc, seg in acc[seg.stage, default: 0] += seg.minutes }
+    }
+    var asleepMinutes: Double { minutes.filter { $0.key != .awake }.values.reduce(0, +) }
+    /// Minutes that overlapping sessions would have double-counted (shown as a hint).
+    var overlapMinutes: Double {
+        sessions.flatMap(\.timeline).reduce(0) { $0 + $1.minutes } - timeline.reduce(0) { $0 + $1.minutes }
+    }
     var sources: String { Set(sessions.map(\.source)).sorted().joined(separator: ", ") }
     func hours(_ d: Date) -> Double { d.timeIntervalSince(windowStart) / 3600 }
 
@@ -129,6 +145,9 @@ private struct DayTotal: View {
             Text(formatHM(day.asleepMinutes)).font(.callout.weight(.semibold)).monospacedDigit()
             if day.sessions.count > 1 {
                 Text("· \(day.sessions.count) sessions").font(.caption).foregroundStyle(.secondary)
+                    .help(day.overlapMinutes > 1
+                          ? "Sessions overlapped by \(formatHM(day.overlapMinutes)); counted once."
+                          : "\(day.sessions.count) separate sleep sessions")
             }
         }
         .frame(width: RowLayout.totalWidth, alignment: .leading)
