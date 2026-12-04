@@ -35,7 +35,11 @@ struct SleepCard: View {
     @State private var showTable = false
     @AppStorage("sleepTimeline") private var timeline = true
 
-    private var days: [SleepDay] { Array(SleepDay.group(nights).prefix(14)) }
+    /// Group only the last ~16 days (the backfill can hold years of sessions).
+    private var days: [SleepDay] {
+        let cutoff = Date().addingTimeInterval(-16 * 86400)
+        return Array(SleepDay.group(nights.filter { $0.end >= cutoff }).prefix(14))
+    }
     private var stagesPresent: [Stage] { Stage.allCases.filter { s in days.contains { ($0.minutes[s] ?? 0) > 0 } } }
 
     var body: some View {

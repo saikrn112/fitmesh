@@ -404,16 +404,24 @@ struct StepsCard: View {
         let first = cal.date(byAdding: .day, value: -13, to: last)!
         return first...cal.date(byAdding: .day, value: 1, to: last)!
     }
+    /// Only the 14 visible days go to the chart (the backfill can hold years; drawing them all is
+    /// slow and Swift Charts doesn't clip marks outside the domain).
+    private var recent: [StepDay] { let d = domain; return steps.filter { d.contains($0.day) } }
     private var selected: StepDay? {
         guard let selectedDay else { return nil }
-        return steps.first { Calendar.current.isDate($0.day, inSameDayAs: selectedDay) }
+        return recent.first { Calendar.current.isDate($0.day, inSameDayAs: selectedDay) }
     }
 
     var body: some View {
         let latest = steps.last
+        let isToday = latest.map { Calendar.current.isDateInToday($0.day) } ?? false
+        let yesterday = steps.last { Calendar.current.isDateInYesterday($0.day) }
         Card(title: "Steps",
              hero: latest.map { $0.count.formatted() },
-             subtitle: latest.map { "on \($0.day.formatted(.dateTime.weekday(.wide).day())) · \(steps.count) days uploaded" },
+             subtitle: latest.map { l in
+                 isToday ? "today so far" + (yesterday.map { " · yesterday \($0.count.formatted())" } ?? "")
+                         : "on \(l.day.formatted(.dateTime.weekday(.wide).day()))"
+             },
              showTable: $showTable) {
             if steps.isEmpty {
                 Text("No steps uploaded yet").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
@@ -427,7 +435,7 @@ struct StepsCard: View {
                 .frame(minHeight: 240)
             } else {
                 Chart {
-                    ForEach(steps) { d in
+                    ForEach(recent) { d in
                         BarMark(x: .value("Day", d.day, unit: .day), y: .value("Steps", d.count), width: .ratio(0.6))
                             .foregroundStyle(Palette.series1)
                             .cornerRadius(4)
@@ -448,6 +456,7 @@ struct StepsCard: View {
                 }
                 .chartXScale(domain: domain)
                 .chartXSelection(value: $selectedDay)
+                .clipped()
                 .chartXAxis {
                     AxisMarks(values: .stride(by: .day)) {
                         AxisGridLine().foregroundStyle(.clear)
