@@ -4,13 +4,15 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(Store.self) private var store
-    @State private var selection: String?
+    @State private var selection: String? = ContentView.summaryTag
+    static let summaryTag = "summary"
     @State private var approving: String?
     @State private var addingPhone = false
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
+                Label("Summary", systemImage: "square.grid.2x2").tag(Self.summaryTag)
                 Section("Devices") {
                     ForEach(store.devices) { d in
                         HStack(spacing: 8) {
@@ -83,7 +85,7 @@ struct ContentView: View {
             if (store.pulledAt.map { Date().timeIntervalSince($0) > 60 } ?? true) { Task { await store.refresh() } }
         }
         .onChange(of: store.devices.map(\.id)) { _, ids in
-            if selection == nil || !ids.contains(selection!) { selection = ids.first }
+            if selection != Self.summaryTag, selection == nil || !ids.contains(selection!) { selection = Self.summaryTag }
         }
         .task {
             // Auto-refresh every 2 minutes while the window is open (incremental, a few reads each).
@@ -97,6 +99,8 @@ struct ContentView: View {
     @ViewBuilder private var dataDetail: some View {
         if let error = store.error {
             ContentUnavailableView("Couldn't load data", systemImage: "exclamationmark.triangle", description: Text(error))
+        } else if selection == Self.summaryTag, !store.devices.isEmpty {
+            SummaryView()
         } else if let device = store.devices.first(where: { $0.id == selection }) ?? store.devices.first {
             DeviceDetail(device: device).id(device.id)
         } else if store.loading {
