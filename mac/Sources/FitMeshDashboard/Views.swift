@@ -14,7 +14,7 @@ struct ContentView: View {
             List(selection: $selection) {
                 Label("Summary", systemImage: "square.grid.2x2").tag(Self.summaryTag)
                 Section("Devices") {
-                    ForEach(store.devices) { d in
+                    ForEach(store.visibleDevices) { d in
                         HStack(spacing: 8) {
                             Image(systemName: d.health.symbol).foregroundStyle(d.health.color)
                                 .accessibilityLabel(d.health.title)
@@ -26,7 +26,22 @@ struct ContentView: View {
                         }
                         .padding(.vertical, 2)
                         .tag(d.id)
-                        .contextMenu { Button("Copy UID") { copy(d.id) } }
+                        .contextMenu {
+                            Button("Copy UID") { copy(d.id) }
+                            Button("Hide from dashboard") { store.hidden.insert(d.id) }
+                        }
+                    }
+                }
+                if !store.hiddenDevices.isEmpty {
+                    Section("Hidden") {
+                        ForEach(store.hiddenDevices) { d in
+                            HStack {
+                                Text(d.label).foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Show") { store.hidden.remove(d.id) }.controlSize(.small)
+                            }
+                            .selectionDisabled()
+                        }
                     }
                 }
                 if !store.pending.isEmpty {
@@ -84,7 +99,7 @@ struct ContentView: View {
             // Coming back to the app: reload if the data is more than a minute old.
             if (store.pulledAt.map { Date().timeIntervalSince($0) > 60 } ?? true) { Task { await store.refresh() } }
         }
-        .onChange(of: store.devices.map(\.id)) { _, ids in
+        .onChange(of: store.visibleDevices.map(\.id)) { _, ids in
             if selection != Self.summaryTag, selection == nil || !ids.contains(selection!) { selection = Self.summaryTag }
         }
         .task {
@@ -99,9 +114,9 @@ struct ContentView: View {
     @ViewBuilder private var dataDetail: some View {
         if let error = store.error {
             ContentUnavailableView("Couldn't load data", systemImage: "exclamationmark.triangle", description: Text(error))
-        } else if selection == Self.summaryTag, !store.devices.isEmpty {
+        } else if selection == Self.summaryTag, !store.visibleDevices.isEmpty {
             SummaryView()
-        } else if let device = store.devices.first(where: { $0.id == selection }) ?? store.devices.first {
+        } else if let device = store.visibleDevices.first(where: { $0.id == selection }) ?? store.visibleDevices.first {
             DeviceDetail(device: device).id(device.id)
         } else if store.loading {
             ProgressView("Loading…")

@@ -23,7 +23,7 @@ struct SummaryView: View {
     }
 
     var body: some View {
-        let devices = store.devices
+        let devices = store.visibleDevices
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 14) {
                 header

@@ -8,6 +8,12 @@ final class Store {
     enum Access { case unconfigured, needsSignIn, signingIn, ready, notAdmin }
 
     var devices: [DeviceData] = []
+    /// Devices hidden from the dashboard on this Mac (still approved and syncing; reversible).
+    var hidden: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "hiddenDevices") ?? []) {
+        didSet { UserDefaults.standard.set(Array(hidden), forKey: "hiddenDevices") }
+    }
+    var visibleDevices: [DeviceData] { devices.filter { !hidden.contains($0.id) } }
+    var hiddenDevices: [DeviceData] { devices.filter { hidden.contains($0.id) } }
     var pending: [String] = []
     var error: String?
     var loading = false
@@ -223,7 +229,7 @@ final class Store {
             let approved = Set(loaded.map(\.id))
             pending = try await client.list("enrollments").map(\.id).filter { !approved.contains($0) }
             notifyNewPending(pending)
-            notifyHealthChanges(loaded)
+            notifyHealthChanges(loaded.filter { !hidden.contains($0.id) })
             devices = loaded.sorted { $0.label < $1.label }
             pulledAt = Date()
             access = .ready
