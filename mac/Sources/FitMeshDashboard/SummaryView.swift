@@ -331,9 +331,7 @@ private struct Hypnogram: View {
                             let cx = x(n.start)
                             let ya = (CGFloat(la) + 0.5) * laneH, yb = (CGFloat(lb) + 0.5) * laneH
                             ctx.stroke(Path { $0.move(to: .init(x: cx, y: ya)); $0.addLine(to: .init(x: cx, y: yb)) },
-                                       with: .linearGradient(Gradient(colors: [p.stage.color.opacity(0.6), n.stage.color.opacity(0.6)]),
-                                                             startPoint: .init(x: cx, y: ya), endPoint: .init(x: cx, y: yb)),
-                                       lineWidth: 1)
+                                       with: .color(.secondary.opacity(0.22)), lineWidth: 0.75)
                         }
                         // Stage blocks.
                         let barH = laneH * 0.62
@@ -342,8 +340,15 @@ private struct Hypnogram: View {
                             let bw = max(1.5, x1 - x0)
                             let y = (CGFloat(Self.lane(s.stage)) + 0.5) * laneH - barH / 2
                             let r = Path(roundedRect: CGRect(x: x0, y: y, width: bw, height: barH), cornerRadius: min(4, bw / 2))
-                            let dim = hovered != nil && hovered?.id != s.id
-                            ctx.fill(r, with: .color(s.stage.color.opacity(dim ? 0.4 : 1)))
+                            ctx.fill(r, with: .color(s.stage.color)) // always opaque: no ghosting
+                        }
+                        // Hovered block: outlined, nothing else changes.
+                        if let h = hovered {
+                            let x0 = x(h.start), bw = max(1.5, x(h.end) - x0)
+                            let y = (CGFloat(Self.lane(h.stage)) + 0.5) * laneH - barH / 2
+                            ctx.stroke(Path(roundedRect: CGRect(x: x0, y: y, width: bw, height: barH).insetBy(dx: -2, dy: -2),
+                                            cornerRadius: min(5, bw / 2 + 2)),
+                                       with: .color(.primary), lineWidth: 1.5)
                         }
                     }
                     .frame(height: plotH)
