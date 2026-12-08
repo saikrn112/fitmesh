@@ -109,7 +109,8 @@ struct Segment: Identifiable {
 
 /// One stage segment at its real clock time (for the timeline view).
 struct TimedStage: Identifiable {
-    let id = UUID()
+    /// Stable across recomputes, so SwiftUI keeps the same views (and hover state) between renders.
+    var id: String { "\(stage.rawValue)-\(start.timeIntervalSince1970)-\(end.timeIntervalSince1970)" }
     let stage: Stage
     let start: Date
     let end: Date

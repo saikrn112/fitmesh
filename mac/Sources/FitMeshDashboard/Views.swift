@@ -438,12 +438,9 @@ struct StepsCard: View {
     /// Only the 14 visible days go to the chart (the backfill can hold years; drawing them all is
     /// slow and Swift Charts doesn't clip marks outside the domain).
     private var recent: [StepDay] { let d = domain; return steps.filter { d.contains($0.day) } }
-    private var selected: StepDay? {
-        guard let selectedDay else { return nil }
-        return recent.first { Calendar.current.isDate($0.day, inSameDayAs: selectedDay) }
-    }
-
     var body: some View {
+        let recent = recent
+        let selected = selectedDay.flatMap { sd in recent.first { Calendar.current.isDate($0.day, inSameDayAs: sd) } }
         let latest = steps.last
         let isToday = latest.map { Calendar.current.isDateInToday($0.day) } ?? false
         let yesterday = steps.last { Calendar.current.isDateInYesterday($0.day) }

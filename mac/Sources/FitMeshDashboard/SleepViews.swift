@@ -6,12 +6,28 @@ struct SleepDay: Identifiable {
     let id: Date                 // window start (18:00 the evening before)
     let windowStart: Date
     let sessions: [Night]        // chronological
+    /// Computed once here: views read these many times per render.
+    let timeline: [TimedStage]
+    let minutes: [Stage: Double]
+    let asleepMinutes: Double
+    /// Minutes that overlapping sessions would have double-counted (shown as a hint).
+    let overlapMinutes: Double
+
+    init(id: Date, windowStart: Date, sessions: [Night]) {
+        self.id = id; self.windowStart = windowStart; self.sessions = sessions
+        let t = Self.merge(sessions)
+        timeline = t
+        let m = t.reduce(into: [Stage: Double]()) { acc, seg in acc[seg.stage, default: 0] += seg.minutes }
+        minutes = m
+        asleepMinutes = m.filter { $0.key != .awake }.values.reduce(0, +)
+        overlapMinutes = sessions.flatMap(\.timeline).reduce(0) { $0 + $1.minutes } - t.reduce(0) { $0 + $1.minutes }
+    }
     var label: String { windowStart.addingTimeInterval(24 * 3600 - 1).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) }
     /// One non-overlapping timeline. Sources (e.g. Samsung Health) can keep several overlapping
     /// versions of the same night with different stage scoring, so we never mix them: sessions are
     /// taken in priority order (most recently modified, then longest) and each later session only
     /// fills time the earlier ones don't cover. Stages for any stretch come from a single recording.
-    var timeline: [TimedStage] {
+    private static func merge(_ sessions: [Night]) -> [TimedStage] {
         let ordered = sessions.sorted {
             switch ($0.modifiedAt, $1.modifiedAt) {
             case let (a?, b?) where a != b: return a > b
@@ -38,14 +54,6 @@ struct SleepDay: Identifiable {
             covered.append((session.start, session.end))
         }
         return out.sorted { $0.start < $1.start }
-    }
-    var minutes: [Stage: Double] {
-        timeline.reduce(into: [:]) { acc, seg in acc[seg.stage, default: 0] += seg.minutes }
-    }
-    var asleepMinutes: Double { minutes.filter { $0.key != .awake }.values.reduce(0, +) }
-    /// Minutes that overlapping sessions would have double-counted (shown as a hint).
-    var overlapMinutes: Double {
-        sessions.flatMap(\.timeline).reduce(0) { $0 + $1.minutes } - timeline.reduce(0) { $0 + $1.minutes }
     }
     var sources: String { Set(sessions.map(\.source)).sorted().joined(separator: ", ") }
     func hours(_ d: Date) -> Double { d.timeIntervalSince(windowStart) / 3600 }
@@ -78,9 +86,9 @@ struct SleepCard: View {
         let lower = cal.date(byAdding: .day, value: -14, to: upper)!
         return Array(SleepDay.group(nights.filter { $0.end > lower && $0.end <= upper }).prefix(14))
     }
-    private var stagesPresent: [Stage] { Stage.allCases.filter { s in days.contains { ($0.minutes[s] ?? 0) > 0 } } }
-
     var body: some View {
+        let days = days
+        let stagesPresent = Stage.allCases.filter { s in days.contains { ($0.minutes[s] ?? 0) > 0 } }
         Card(title: "Sleep",
              hero: days.first.map { formatHM($0.asleepMinutes) },
              subtitle: days.first.map { "asleep · \($0.label)" + ($0.sessions.count > 1 ? " · \($0.sessions.count) sessions" : "") },
