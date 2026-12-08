@@ -222,6 +222,13 @@ private struct SleepDaySummary: View {
                     SectionLabel("Time asleep")
                     HoursMinutes(minutes: day.asleepMinutes)
                 }
+                // In bed = all recorded time (asleep + awake), overlaps counted once; gaps between sessions excluded.
+                VStack(alignment: .leading, spacing: 4) {
+                    SectionLabel("In bed")
+                    HoursMinutes(minutes: total, secondary: true)
+                }
+                .padding(.leading, 20)
+                .help("All recorded time, asleep and awake. Gaps between sessions aren't counted.")
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(start.formatted(date: .omitted, time: .shortened)) → \(end.formatted(date: .omitted, time: .shortened))")
@@ -247,12 +254,13 @@ private struct SleepDaySummary: View {
 
 private struct HoursMinutes: View {
     let minutes: Double
+    var secondary = false
     var body: some View {
         let m = Int(minutes.rounded())
         HStack(alignment: .firstTextBaseline, spacing: 2) {
-            Text("\(m / 60)").font(.system(size: 34, weight: .semibold, design: .rounded))
+            Text("\(m / 60)").font(.system(size: 34, weight: .semibold, design: .rounded)).foregroundStyle(secondary ? .secondary : .primary)
             Text("hr").foregroundStyle(.secondary)
-            Text("\(m % 60)").font(.system(size: 34, weight: .semibold, design: .rounded)).padding(.leading, 4)
+            Text("\(m % 60)").font(.system(size: 34, weight: .semibold, design: .rounded)).foregroundStyle(secondary ? .secondary : .primary).padding(.leading, 4)
             Text("min").foregroundStyle(.secondary)
         }
         .monospacedDigit()
