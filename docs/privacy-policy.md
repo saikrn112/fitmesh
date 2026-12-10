@@ -1,6 +1,6 @@
 # FitMesh privacy policy
 
-_Last updated: 1 December 2026_
+_Last updated: 10 December 2026_
 
 FitMesh is a private app for a single family. A family member (the "organizer") runs it so they can see the daily steps and sleep of relatives who agree to share them (the "participants"). It isn't a commercial service and has no advertising.
 
@@ -10,6 +10,8 @@ With the participant's explicit consent, and only after the organizer approves t
 
 - **Steps**: daily step totals.
 - **Sleep**: sleep sessions, their start and end times, sleep stages (awake, light, deep, REM), and which app recorded them (for example, the Fitbit app).
+
+**Medicine and exercise checklist.** The organizer can set up a list of medicines and exercises (names, doses and times) that appears on the participant's phone with reminders. When the participant ticks an item, FitMesh records which item was ticked and when. This is based on what the participant taps; FitMesh doesn't verify it.
 
 To show whether syncing works, it also records basic app status: when the phone last checked in and uploaded, the app version, which Health Connect permissions are granted, and short error codes. It doesn't collect names, contacts, location, photos, or any other health data.
 

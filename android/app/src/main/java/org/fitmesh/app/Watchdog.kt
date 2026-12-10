@@ -95,6 +95,33 @@ internal object Watchdog {
         }
     }
 
+    private const val WATCH_STALE_MS = 6 * 3600 * 1000L
+
+    /**
+     * Uploads work but the newest step record is old: the watch isn't syncing to the phone (flat
+     * battery, out of range, watch app stopped). Daytime only, at most every 6 h.
+     */
+    fun checkWatch(ctx: Context, newestSteps: java.time.Instant?) {
+        if (newestSteps == null) return
+        val age = System.currentTimeMillis() - newestSteps.toEpochMilli()
+        val hour = java.time.LocalTime.now().hour
+        if (age < WATCH_STALE_MS || hour < 9 || hour >= 21) return
+        val prefs = consent(ctx)
+        if (System.currentTimeMillis() - prefs.getLong("lastWatchNotice", 0) < WATCH_STALE_MS) return
+        prefs.edit().putLong("lastWatchNotice", System.currentTimeMillis()).apply()
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Needs attention", NotificationManager.IMPORTANCE_HIGH))
+        val since = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+            .format(newestSteps.atZone(java.time.ZoneId.systemDefault()))
+        val n = android.app.Notification.Builder(ctx, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("Your watch hasn't synced since $since")
+            .setContentText("Charge the watch, wear it, and keep it near this phone.")
+            .setStyle(android.app.Notification.BigTextStyle().bigText("Charge the watch, wear it, and keep it near this phone. Opening the watch app on the phone also helps."))
+            .setAutoCancel(true).build()
+        try { nm.notify(13, n); Log.i(TAG, "watch stale notice shown ageMin=${age / 60000}") } catch (e: SecurityException) { }
+    }
+
     private fun notifyNeedsTap(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Needs attention", NotificationManager.IMPORTANCE_HIGH))
@@ -115,6 +142,7 @@ internal object Watchdog {
 class WatchdogReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Watchdog.schedule(context) // re-arm first
+        Checklist.scheduleAll(context) // alarms don't survive reboots
         Watchdog.check(context)
     }
 }

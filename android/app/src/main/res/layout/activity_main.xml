@@ -21,6 +21,17 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Today's medicines and exercises (only when the organizer has set some up) -->
+        <LinearLayout android:id="@+id/checklistCard" style="@style/Card" android:visibility="gone">
+            <TextView android:id="@+id/checklistTitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/today" android:textSize="22sp" android:textStyle="bold"
+                android:textColor="@color/text_primary"/>
+            <TextView android:id="@+id/checklistProgress" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textSize="16sp" android:textColor="@color/text_secondary"/>
+            <LinearLayout android:id="@+id/checklistItems" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="6dp"/>
+        </LinearLayout>
+
         <!-- Consent (before agreeing) -->
         <LinearLayout android:id="@+id/consentCard" style="@style/Card">
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"

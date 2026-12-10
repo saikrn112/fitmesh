@@ -207,6 +207,7 @@ internal object Sync {
                 timeRangeFilter = TimeRangeFilter.after(today.minusDays(DAYS).atStartOfDay(zone).toInstant()),
                 ascendingOrder = false, pageSize = 1)).records.firstOrNull()?.endTime
         } else null
+        Watchdog.checkWatch(ctx, stepsNewest)
         if (doSteps) for (offset in 0 until DAYS) {
             val date = today.minusDays(offset)
             val range = TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), date.plusDays(1).atStartOfDay(zone).toInstant())

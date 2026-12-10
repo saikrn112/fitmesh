@@ -4,7 +4,7 @@
     <string name="tagline">Family health sharing</string>
 
     <string name="consent_title">Before you start</string>
-    <string name="consent_body">FitMesh shares your daily steps, your sleep and basic phone status (for example, when it last synced) with your family organizer.\n\nYou can stop sharing at any time from this screen. To delete what has already been shared, ask your organizer.</string>
+    <string name="consent_body">FitMesh shares your daily steps, your sleep, the medicines and exercises you tick, and basic phone status (for example, when it last synced) with your family organizer.\n\nYou can stop sharing at any time from this screen. To delete what has already been shared, ask your organizer.</string>
     <string name="consent_agree">Agree and start</string>
 
     <string name="status_on">Sharing is on</string>
@@ -17,6 +17,9 @@
     <string name="status_failed_detail">Check the internet connection and try again. If it keeps happening, tell your organizer.</string>
     <string name="status_hc_missing_detail">Health Connect isn\'t available or needs an update on this phone.</string>
 
+    <string name="today">Today</string>
+    <string name="medicines">Medicines</string>
+    <string name="exercises">Exercises</string>
     <string name="phone_id">Phone ID</string>
     <string name="last_sync">Last successful sync</string>
     <string name="never">Not yet</string>
@@ -46,5 +49,5 @@
     <string name="debug_clear">Delete synthetic test data</string>
 
     <string name="footer">Shared only with your family organizer\'s private project.</string>
-    <string name="privacy_body">FitMesh reads your steps and sleep from Health Connect and shares them with your family organizer. To stop, open FitMesh and tap Stop sharing, or remove FitMesh\'s access in Health Connect. Ask your organizer to delete data that was already shared.</string>
+    <string name="privacy_body">FitMesh reads your steps and sleep from Health Connect and shares them, and the medicines and exercises you tick, with your family organizer. To stop, open FitMesh and tap Stop sharing, or remove FitMesh\'s access in Health Connect. Ask your organizer to delete data that was already shared.</string>
 </resources>

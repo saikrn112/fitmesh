@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        renderChecklist() // instant, from the local copy; refresh() pulls plan changes
         if (refreshJob?.isActive != true) refresh()
         // Back from "Install unknown apps": continue the update the user started.
         if (installAfterPermission && packageManager.canRequestPackageInstalls()) { installAfterPermission = false; Updater.install(this) }
@@ -305,6 +306,7 @@ class MainActivity : ComponentActivity() {
             show(grant, grantHint, visible = client != null && missing)
             show(syncButton, visible = approval == Approval.APPROVED && client != null)
             schedule()
+            if (approval == Approval.APPROVED) { Checklist.pull(this); Checklist.upload(this); renderChecklist() }
             askNotificationsOnce()
             renderFixCard()
             // Just approved and never synced: sync right away instead of waiting for the background run.
@@ -318,6 +320,44 @@ class MainActivity : ComponentActivity() {
             phoneId.text = "—"
             show(permsCard, syncButton, visible = false)
         }
+    }
+
+    /** Big tick boxes for today's medicines and exercises. Tapping again undoes a mistaken tick. */
+    private fun renderChecklist() {
+        val card = findViewById<LinearLayout>(R.id.checklistCard)
+        val slots = Checklist.slots(this)
+        val consented = consent(this).getBoolean("allowed", false)
+        show(card, visible = consented && slots.isNotEmpty())
+        if (!consented || slots.isEmpty()) return
+        val date = Checklist.today()
+        val done = Checklist.done(this, date)
+        val list = findViewById<LinearLayout>(R.id.checklistItems)
+        list.removeAllViews()
+        val timeFmt = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+        for ((medicine, group) in slots.groupBy { it.item.isMedicine }.toSortedMap(compareBy { if (it) 0 else 1 })) {
+            list.addView(TextView(this, null, 0, R.style.Label).apply {
+                setText(if (medicine) R.string.medicines else R.string.exercises)
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = (14 * resources.displayMetrics.density).toInt() }
+            })
+            for (slot in group) {
+                val tickedAt = done[slot.key]?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() }
+                val time = slot.time?.let { timeFmt.format(java.time.LocalTime.parse(it)) }
+                list.addView(android.widget.CheckBox(this).apply {
+                    isChecked = tickedAt != null
+                    textSize = 19f
+                    minHeight = (60 * resources.displayMetrics.density).toInt()
+                    setTextColor(getColor(R.color.text_primary))
+                    text = buildString {
+                        if (time != null) append("$time  ·  ")
+                        append(slot.title)
+                        if (tickedAt != null) append("\n✓ ${if (medicine) "Taken" else "Done"} at ${timeFmt.format(tickedAt.toLocalTime())}")
+                    }
+                    setPadding(paddingLeft + (8 * resources.displayMetrics.density).toInt(), 12, 0, 12)
+                    setOnClickListener { Checklist.setDone(this@MainActivity, date, slot.key, isChecked); renderChecklist() }
+                })
+            }
+        }
+        findViewById<TextView>(R.id.checklistProgress).text = "${slots.count { it.key in done }} of ${slots.size} done"
     }
 
     private fun renderFixCard() = lifecycleScope.launch {
