@@ -20,11 +20,12 @@ struct ContentView: View {
                                 .accessibilityLabel(d.health.title)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(d.label)
-                                Text(d.status.heartbeat.map { "…\(d.suffix) · \($0.formatted(.relative(presentation: .named)))" } ?? "…\(d.suffix)")
+                                Text(Self.syncLine(d))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         .padding(.vertical, 2)
+                        .help("UID …\(d.suffix). Synced = last successful upload; checked in = last time the app ran.")
                         .tag(d.id)
                         .contextMenu {
                             Button("Copy UID") { copy(d.id) }
@@ -124,6 +125,22 @@ struct ContentView: View {
             ContentUnavailableView("No approved devices", systemImage: "iphone.slash",
                                    description: Text("Approve a phone by creating devices/{uid} in Firestore."))
         }
+    }
+
+    /// "Synced 9:42 PM · checked in 5 min ago" (date added when the sync isn't from today).
+    static func syncLine(_ d: DeviceData) -> String {
+        var parts: [String] = []
+        if let up = d.status.lastSuccessfulUpload {
+            let cal = Calendar.current
+            let when = cal.isDateInToday(up) ? up.formatted(date: .omitted, time: .shortened)
+                : cal.isDateInYesterday(up) ? "yesterday " + up.formatted(date: .omitted, time: .shortened)
+                : up.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+            parts.append("Synced \(when)")
+        } else {
+            parts.append("Not synced yet")
+        }
+        if let hb = d.status.heartbeat { parts.append("checked in \(hb.formatted(.relative(presentation: .named)))") }
+        return parts.joined(separator: " · ")
     }
 
     private func copy(_ text: String) {
