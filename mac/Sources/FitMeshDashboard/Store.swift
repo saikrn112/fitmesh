@@ -12,6 +12,10 @@ final class Store {
     var hidden: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "hiddenDevices") ?? []) {
         didSet { UserDefaults.standard.set(Array(hidden), forKey: "hiddenDevices") }
     }
+    /// Checklist per device: the organizer's plan, and ticks by phone-local day ("yyyy-MM-dd" → key → when).
+    var plans: [String: [PlanItem]] = [:]
+    var checks: [String: [String: [String: Date]]] = [:]
+    private var checksCursor: [String: Date] = [:]
     var visibleDevices: [DeviceData] { devices.filter { !hidden.contains($0.id) } }
     var hiddenDevices: [DeviceData] { devices.filter { hidden.contains($0.id) } }
     var pending: [String] = []
@@ -57,6 +61,86 @@ final class Store {
             return nil
         } catch {
             return error.localizedDescription
+        }
+    }
+
+    /// Plan: on first load / full refresh only (it changes only when we save it). Ticks: whatever
+    /// changed since the last look (one small query per device per refresh).
+    private func loadChecklist(client: FirestoreClient, uid: String, full: Bool) async {
+        let parent = "devices/\(uid)"
+        do {
+            if full || plans[uid] == nil {
+                let f = try await client.document("\(parent)/plan/current") ?? [:]
+                plans[uid] = (f["items"] as? [Any] ?? []).compactMap { PlanItem(plain: $0) }
+            }
+            if full { checksCursor[uid] = nil }
+            let docs: [FirestoreDoc]
+            if let since = checksCursor[uid] {
+                docs = try await client.query(parent: parent, collection: "checks", field: "updatedAt", op: "GREATER_THAN",
+                                              value: ["timestampValue": Self.isoFrac.string(from: since)])
+            } else {
+                let cutoff = Calendar.current.date(byAdding: .day, value: -Self.initialDays, to: Date())!
+                docs = try await client.query(parent: parent, collection: "checks", field: "date", op: "GREATER_THAN_OR_EQUAL",
+                                              value: ["stringValue": ISO.day.string(from: cutoff)])
+                checksCursor[uid] = Date(timeIntervalSince1970: 0)
+            }
+            var byDay = checks[uid] ?? [:]
+            for d in docs {
+                guard let date = d.fields["date"] as? String else { continue }
+                let done = (d.fields["done"] as? Fields ?? [:]).compactMapValues { ISO.date($0) ?? ISO.offset.date(from: $0 as? String ?? "") }
+                byDay[date] = done
+                if let u = ISO.date(d.fields["updatedAt"]), u > (checksCursor[uid] ?? .distantPast) { checksCursor[uid] = u }
+            }
+            checks[uid] = byDay
+        } catch {
+            // Checklist is secondary; never block the dashboard on it.
+        }
+    }
+
+    /// Save a person's checklist; their phone picks it up within ~30 min (or when the app opens).
+    func savePlan(uid: String, items: [PlanItem]) async -> String? {
+        guard let auth, let config else { return "Not configured" }
+        do {
+            guard let session = try await auth.currentSession() else { access = .needsSignIn; return "Please sign in again" }
+            try await FirestoreClient(project: config.projectId, token: session.idToken).setDocument(
+                "devices/\(uid)/plan/current",
+                typed: ["items": ["arrayValue": ["values": items.map(\.typed)]],
+                        "updatedAt": ["timestampValue": Self.isoFrac.string(from: Date())]])
+            plans[uid] = items
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Mac notification when a medicine isn't ticked 2 h after its time (phone-local time), once per dose.
+    private func notifyMissedMedicines(_ devices: [DeviceData]) {
+        let key = "notifiedMissed"
+        var seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        var messages: [(String, String)] = []
+        for d in devices {
+            let zone = d.steps.last.flatMap { TimeZone(identifier: $0.zone) } ?? .current
+            var cal = Calendar(identifier: .gregorian); cal.timeZone = zone
+            let fmt = DateFormatter(); fmt.calendar = cal; fmt.timeZone = zone; fmt.dateFormat = "yyyy-MM-dd"
+            let today = fmt.string(from: Date())
+            let done = checks[d.id]?[today] ?? [:]
+            for slot in ChecklistSlot.slots(plans[d.id] ?? []) where slot.item.isMedicine {
+                guard let t = slot.time, let due = slot.date(on: Date(), calendar: cal) else { continue }
+                let id = "\(d.id)|\(today)|\(slot.key)"
+                guard Date().timeIntervalSince(due) > 2 * 3600, done[slot.key] == nil, !seen.contains(id) else { continue }
+                seen.insert(id)
+                messages.append(("\(d.label): \(slot.item.name) not marked as taken", "Due at \(t) their time. It may also just not have synced yet."))
+            }
+        }
+        UserDefaults.standard.set(Array(seen.suffix(500)), forKey: key)
+        guard !messages.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            for (title, body) in messages {
+                let c = UNMutableNotificationContent(); c.title = title; c.body = body; c.sound = .default
+                center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+            }
         }
     }
 
@@ -226,6 +310,8 @@ final class Store {
                     steps: (stepCache[uid] ?? [:]).values.sorted { $0.date < $1.date },
                     nights: (sleepCache[uid] ?? [:]).values.sorted { $0.end > $1.end }))
             }
+            for d in loaded { await loadChecklist(client: client, uid: d.id, full: full) }
+            notifyMissedMedicines(loaded.filter { !hidden.contains($0.id) })
             let approved = Set(loaded.map(\.id))
             pending = try await client.list("enrollments").map(\.id).filter { !approved.contains($0) }
             notifyNewPending(pending)

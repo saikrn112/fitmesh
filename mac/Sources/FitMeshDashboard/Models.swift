@@ -10,6 +10,8 @@ enum ISO {
         guard let s = value as? String else { return nil }
         return fractional.date(from: s) ?? plain.date(from: s)
     }
+    /// Phone tick times look like 2026-12-10T08:05:12+05:30.
+    static let offset: ISO8601DateFormatter = ISO8601DateFormatter()
     static let day: DateFormatter = {
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f

@@ -73,6 +73,20 @@ struct FirestoreClient {
         guard code == 200 else { throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self)) }
     }
 
+    /// Overwrite one document with typed fields (rules decide who may). Used for checklist plans.
+    func setDocument(_ path: String, typed fields: Fields) async throws {
+        guard let url = URL(string: "\(base)/\(path)") else { throw FirestoreError.badResponse }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "PATCH"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["fields": fields])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 403 || code == 401 { throw FirestoreError.denied }
+        guard code == 200 else { throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self)) }
+    }
+
     /// Structured query on a subcollection, e.g. steps where date >= X, or fetchedAt > T.
     /// Billed per returned document (minimum one read), so the dashboard asks only for what changed.
     func query(parent: String, collection: String, field: String, op: String, value: Fields) async throws -> [FirestoreDoc] {

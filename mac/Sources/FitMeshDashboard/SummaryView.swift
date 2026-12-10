@@ -135,6 +135,8 @@ private struct PersonDayCard: View {
             }
             StepsDay(week: week, counts: byDay, day: day)
             Divider()
+            ChecklistDaySection(device: device, day: day)
+            Divider()
             if let sleep, !sleep.timeline.isEmpty, let axis {
                 SleepDaySummary(day: sleep, axis: axis)
             } else {
