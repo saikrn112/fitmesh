@@ -93,6 +93,20 @@ test('enrollment: owner creates with strict schema; admin lists', async () => {
   await assertSucceeds(getDocs(collection(db(ADMIN), 'enrollments')));
 });
 
+test('checklist: admin writes plan, owner reads it; owner writes own ticks only', async () => {
+  const plan = { items: [{ id: 'abc', kind: 'medicine', name: 'Synthetic', detail: '', times: ['08:00'] }], updatedAt: new Date() };
+  await assertSucceeds(setDoc(doc(db(ADMIN), 'devices', MOM, 'plan', 'current'), plan));
+  await assertFails(setDoc(doc(db(MOM), 'devices', MOM, 'plan', 'current'), plan));
+  await assertSucceeds(getDoc(doc(db(MOM), 'devices', MOM, 'plan', 'current')));
+  await assertFails(getDoc(doc(db(OTHER), 'devices', MOM, 'plan', 'current')));
+  const ticks = (date) => ({ date, zone: 'UTC', done: { 'abc@08:00': '2026-01-01T08:05:00Z' }, updatedAt: serverTimestamp() });
+  await assertSucceeds(setDoc(doc(db(MOM), 'devices', MOM, 'checks', '2026-01-01'), ticks('2026-01-01')));
+  await assertFails(setDoc(doc(db(MOM), 'devices', MOM, 'checks', '2026-01-01'), ticks('2026-01-02')));
+  await assertFails(setDoc(doc(db(PENDING), 'devices', PENDING, 'checks', '2026-01-01'), ticks('2026-01-01')));
+  await assertFails(setDoc(doc(db(OTHER), 'devices', MOM, 'checks', '2026-01-01'), ticks('2026-01-01')));
+  await assertFails(getDoc(doc(db(MOM), 'devices', MOM, 'checks', '2026-01-01')));
+});
+
 test('admin can read health data, status and approve devices', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'devices', MOM, 'steps', '2026-01-01'), { date: '2026-01-01', zone: 'UTC', count: 1, fetchedAt: new Date() });
