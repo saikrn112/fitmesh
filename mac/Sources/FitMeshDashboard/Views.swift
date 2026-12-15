@@ -132,9 +132,11 @@ struct ContentView: View {
         var parts: [String] = []
         if let up = d.status.lastSuccessfulUpload {
             let cal = Calendar.current
-            let when = cal.isDateInToday(up) ? up.formatted(date: .omitted, time: .shortened)
-                : cal.isDateInYesterday(up) ? "yesterday " + up.formatted(date: .omitted, time: .shortened)
-                : up.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+            // Always say which day: "today 7:29 AM", "yesterday 9:10 PM", "Sat 13 Dec 7:29 AM".
+            let time = up.formatted(date: .omitted, time: .shortened)
+            let when = cal.isDateInToday(up) ? "today \(time)"
+                : cal.isDateInYesterday(up) ? "yesterday \(time)"
+                : up.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + " \(time)"
             parts.append("Synced \(when)")
         } else {
             parts.append("Not synced yet")
