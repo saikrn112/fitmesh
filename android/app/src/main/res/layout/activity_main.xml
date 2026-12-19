@@ -85,6 +85,8 @@
                 android:layout_marginTop="10dp" android:textSize="17sp"/>
             <TextView android:id="@+id/permSleep" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="6dp" android:textSize="17sp"/>
+            <TextView android:id="@+id/permHeart" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" android:textSize="17sp"/>
             <TextView android:id="@+id/permBackground" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="6dp" android:textSize="17sp"/>
             <TextView android:id="@+id/permHistory" android:layout_width="match_parent" android:layout_height="wrap_content"

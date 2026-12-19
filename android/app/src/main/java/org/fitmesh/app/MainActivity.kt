@@ -33,6 +33,8 @@ import java.util.concurrent.TimeUnit
 internal const val BG = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
 internal const val HISTORY = "android.permission.health.READ_HEALTH_DATA_HISTORY"
 internal val metrics = setOf(HealthPermission.getReadPermission(StepsRecord::class), HealthPermission.getReadPermission(SleepSessionRecord::class))
+/** Optional: heart rate (drawn over the sleep timeline; shows whether the watch was on during gaps). */
+internal val HEART = HealthPermission.getReadPermission(androidx.health.connect.client.records.HeartRateRecord::class)
 internal fun consent(c: android.content.Context) = c.getSharedPreferences("fitmesh", 0)
 
 /** Debug builds only: `adb shell am start -n org.fitmesh.app/.MainActivity --ez $EXTRA_SYNC_NOW true`. */
@@ -138,7 +140,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val client = HealthConnectClient.getOrCreate(this)
-        val permissions = metrics.toMutableSet()
+        val permissions = (metrics + HEART).toMutableSet()
         if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(BG)
         if (client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) == HealthConnectFeatures.FEATURE_STATUS_AVAILABLE) permissions.add(HISTORY)
         if (BuildConfig.DEV_TOOLS) permissions.addAll(DebugData.writePermissions)
@@ -300,9 +302,10 @@ class MainActivity : ComponentActivity() {
             permRow(findViewById(R.id.permSleep), R.string.perm_sleep, SLEEP in granted)
             permRow(findViewById(R.id.permBackground), R.string.perm_background, BG in granted)
             permRow(findViewById(R.id.permHistory), R.string.perm_history, HISTORY in granted)
+            permRow(findViewById(R.id.permHeart), R.string.perm_heart, HEART in granted)
             show(findViewById(R.id.permBackground), visible = bgFeature)
             show(findViewById(R.id.permHistory), visible = historyFeature)
-            val missing = STEPS !in granted || SLEEP !in granted || (bgFeature && BG !in granted) || (historyFeature && HISTORY !in granted)
+            val missing = STEPS !in granted || SLEEP !in granted || HEART !in granted || (bgFeature && BG !in granted) || (historyFeature && HISTORY !in granted)
             show(grant, grantHint, visible = client != null && missing)
             show(syncButton, visible = approval == Approval.APPROVED && client != null)
             schedule()

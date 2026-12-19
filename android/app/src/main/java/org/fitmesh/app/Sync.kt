@@ -194,6 +194,7 @@ internal object Sync {
         if (!manual && BG !in granted) throw SyncError("BG_PERMISSION_MISSING")
         val doSteps = "steps" in allowed && STEPS in granted
         val doSleep = "sleep" in allowed && SLEEP in granted
+        val doHeart = "heart" in allowed && HEART in granted // optional: never makes the sync fail
         val missing = ("steps" in allowed && !doSteps) || ("sleep" in allowed && !doSleep)
         if (!doSteps && !doSleep) throw SyncError("PERMISSION_MISSING")
 
@@ -249,6 +250,9 @@ internal object Sync {
             } while (page != null)
         }
 
+        // Heart rate: 5-minute averages per local day for the last 3 days (0 = no reading).
+        val heartDays = if (doHeart) try { heartBins(client, zone, today) } catch (e: SyncError) { Log.w(TAG, "heart read failed code=${e.code}"); emptyMap() } else emptyMap()
+
         var skipped = 0
         pendingHashes.clear() // drop markers from a previous attempt that failed mid-way
         for ((date, count) in steps) {
@@ -261,6 +265,13 @@ internal object Sync {
             if (!prefs.getBoolean("allowed", false)) { Log.i(TAG, "sync stopped: consent withdrawn"); return null }
             if (unchanged(ctx, "sleep/${sleepKey(record)}", sleepContent(record))) { skipped++; continue }
             writeSleep(device, record).await()
+        }
+        for ((date, bins) in heartDays) {
+            if (!prefs.getBoolean("allowed", false)) return null
+            val content = mapOf("date" to date.toString(), "zone" to zone.id,
+                "start" to date.atStartOfDay(zone).toInstant().toString(), "step" to HEART_STEP_MIN, "bpm" to bins)
+            if (unchanged(ctx, "heart/$date", content)) { skipped++; continue }
+            device.collection("heart").document(date.toString()).set(content + ("fetchedAt" to FieldValue.serverTimestamp())).await()
         }
         commitHashes(ctx)
 
@@ -321,6 +332,30 @@ internal object Sync {
         // over an older overlapping one (Samsung Health keeps both).
         "modifiedAt" to record.metadata.lastModifiedTime.toString(),
     )
+
+    private const val HEART_STEP_MIN = 5L
+
+    /** Per local day: 288 five-minute average bpm values (0 where there was no reading). */
+    private suspend fun heartBins(client: HealthConnectClient, zone: ZoneId, today: LocalDate): Map<LocalDate, List<Long>> {
+        val from = today.minusDays(2)
+        val sums = mutableMapOf<LocalDate, LongArray>()
+        val counts = mutableMapOf<LocalDate, IntArray>()
+        val range = TimeRangeFilter.between(from.atStartOfDay(zone).toInstant(), today.plusDays(1).atStartOfDay(zone).toInstant())
+        var page: String? = null
+        do {
+            val response = hc { client.readRecords(ReadRecordsRequest(androidx.health.connect.client.records.HeartRateRecord::class,
+                timeRangeFilter = range, pageToken = page, pageSize = 1000)) }
+            for (r in response.records) for (s in r.samples) {
+                val local = s.time.atZone(zone)
+                val day = local.toLocalDate()
+                val bin = (local.hour * 60 + local.minute) / HEART_STEP_MIN.toInt()
+                sums.getOrPut(day) { LongArray(288) }[bin] += s.beatsPerMinute
+                counts.getOrPut(day) { IntArray(288) }[bin] += 1
+            }
+            page = response.pageToken
+        } while (page != null)
+        return sums.mapValues { (day, s) -> val c = counts[day]!!; List(288) { i -> if (c[i] == 0) 0L else s[i] / c[i] } }
+    }
 
     private fun sleepKey(record: SleepSessionRecord) = MessageDigest.getInstance("SHA-256")
         .digest((record.metadata.dataOrigin.packageName + ":" + record.metadata.id).toByteArray())
