@@ -15,3 +15,6 @@ mac/.build/
 mac/dist/
 mac/config.json
 android/keystore.properties
+
+# JVM heap dumps (Gradle out-of-memory)
+*.hprof
