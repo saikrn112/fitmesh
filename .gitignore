@@ -18,3 +18,19 @@ android/keystore.properties
 
 # JVM heap dumps (Gradle out-of-memory)
 *.hprof
+
+# Binaries, media and logs never belong in this repo (build output, screenshots, store art)
+*.apk
+*.aab
+*.zip
+*.dmg
+*.ipa
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.mp4
+*.mov
+*.log
+.DS_Store
