@@ -263,8 +263,14 @@ final class Store {
                                   nights: (sleepCache[uid] ?? [:]).values.sorted { $0.end > $1.end })
             }
         } catch {
-            self.error = error.localizedDescription
+            // Older history is a nice-to-have: a page change cancels the load (retried when needed) and a
+            // failure must not replace the whole dashboard with an error screen.
+            if !Self.isCancellation(error) { print("history load failed: \(error.localizedDescription)") }
         }
+    }
+
+    static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     func signOut() async {
@@ -372,7 +378,7 @@ final class Store {
             devices = []
             pending = []
         } catch {
-            self.error = error.localizedDescription
+            if !Self.isCancellation(error) { self.error = error.localizedDescription }
         }
     }
 }

@@ -95,6 +95,8 @@ struct TrendsView: View {
             ControlGroup {
                 Button { pagesBack += 1 } label: { Label("Earlier", systemImage: "chevron.left") }
                     .keyboardShortcut(.leftArrow, modifiers: [.command])
+                    // Phones upload up to 2 years of history; nothing exists before that.
+                    .disabled(r.start <= Calendar.current.date(byAdding: .day, value: -730, to: Date())!)
                 Button { pagesBack -= 1 } label: { Label("Later", systemImage: "chevron.right") }
                     .keyboardShortcut(.rightArrow, modifiers: [.command])
                     .disabled(pagesBack == 0)
