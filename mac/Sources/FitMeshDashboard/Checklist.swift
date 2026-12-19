@@ -10,8 +10,15 @@ struct PlanItem: Identifiable, Hashable {
     var times: [String] = []              // "HH:mm", phone-local
 
     var isMedicine: Bool { kind == "medicine" }
+    var isRoutine: Bool { kind == "routine" }
+    var order: Int { kind == "medicine" ? 0 : kind == "exercise" ? 1 : 2 }
+    var symbol: String { isMedicine ? "pills" : isRoutine ? "bell" : "figure.walk" }
 
-    init(kind: String) { self.kind = kind; if kind == "medicine" { times = ["08:00"] } }
+    init(kind: String) {
+        self.kind = kind
+        if kind == "medicine" { times = ["08:00"] }
+        if kind == "routine" { name = "Charge watch"; detail = "Put it on the charger for an hour"; times = ["19:00"] }
+    }
 
     init?(plain: Any) {
         guard let f = plain as? Fields, let id = f["id"] as? String else { return nil }
@@ -43,7 +50,7 @@ struct ChecklistSlot: Identifiable {
 
     static func slots(_ items: [PlanItem]) -> [ChecklistSlot] {
         items.flatMap { i in i.times.isEmpty ? [ChecklistSlot(item: i, time: nil)] : i.times.map { ChecklistSlot(item: i, time: $0) } }
-            .sorted { ($0.time ?? "99:99", $0.item.isMedicine ? 0 : 1, $0.item.name) < ($1.time ?? "99:99", $1.item.isMedicine ? 0 : 1, $1.item.name) }
+            .sorted { ($0.time ?? "99:99", $0.item.order, $0.item.name) < ($1.time ?? "99:99", $1.item.order, $1.item.name) }
     }
 
     func date(on day: Date, calendar: Calendar) -> Date? {
@@ -120,7 +127,7 @@ private struct SlotRow: View {
             case .missed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(slot.item.isMedicine ? Palette.critical : Palette.warning)
             case .upcoming: Image(systemName: "circle").foregroundStyle(.secondary)
             }
-            Image(systemName: slot.item.isMedicine ? "pills" : "figure.walk").foregroundStyle(.secondary).frame(width: 16)
+            Image(systemName: slot.item.symbol).foregroundStyle(.secondary).frame(width: 16)
             Text(slot.item.name + (slot.item.detail.isEmpty ? "" : " · \(slot.item.detail)")).lineLimit(1)
             Spacer()
             Group {
@@ -160,8 +167,12 @@ struct PlanEditor: View {
                     Button { items.append(PlanItem(kind: "medicine")) } label: { Label("Add medicine", systemImage: "plus") }
                 }
                 Section("Exercises") {
-                    ForEach($items) { $item in if !item.isMedicine { ItemRow(item: $item, onDelete: { remove(item.id) }) } }
+                    ForEach($items) { $item in if item.kind == "exercise" { ItemRow(item: $item, onDelete: { remove(item.id) }) } }
                     Button { items.append(PlanItem(kind: "exercise")) } label: { Label("Add exercise", systemImage: "plus") }
+                }
+                Section("Reminders") {
+                    ForEach($items) { $item in if item.isRoutine { ItemRow(item: $item, onDelete: { remove(item.id) }) } }
+                    Button { items.append(PlanItem(kind: "routine")) } label: { Label("Add reminder (e.g. charge watch)", systemImage: "plus") }
                 }
             }
             .frame(minHeight: 340)
@@ -195,7 +206,7 @@ private struct ItemRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                TextField(item.isMedicine ? "Medicine (e.g. BP tablet)" : "Exercise (e.g. Morning walk)", text: $item.name)
+                TextField(item.isMedicine ? "Medicine (e.g. BP tablet)" : item.isRoutine ? "Reminder (e.g. Charge watch)" : "Exercise (e.g. Morning walk)", text: $item.name)
                 TextField(item.isMedicine ? "Dose (e.g. 1 tablet after food)" : "Detail (e.g. 20 min, 10 reps)", text: $item.detail)
                 Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }.buttonStyle(.borderless)
                     .help("Remove")

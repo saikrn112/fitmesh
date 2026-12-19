@@ -37,6 +37,9 @@ struct DeviceStatus {
     var interruptedCount: Int?
     var lastInterruptedAt: Date?
     var standbyBucket: String?
+    /// Newest step written by the watch itself (phones ≥ 0.2.69); nil on older phones.
+    var watchNewestAt: Date?
+    var stepDevices: String?
 
     init(_ f: Fields) {
         heartbeat = ISO.date(f["heartbeat"])
@@ -51,6 +54,8 @@ struct DeviceStatus {
         background = f["backgroundPermission"] as? Bool ?? false
         history = f["historyPermission"] as? Bool ?? false
         stepsNewestAt = ISO.date(f["stepsNewestAt"])
+        watchNewestAt = ISO.date(f["watchNewestAt"])
+        stepDevices = f["stepDevices"] as? String
         sleepNewestAt = ISO.date(f["sleepNewestAt"])
         batteryUnrestricted = f["batteryUnrestricted"] as? Bool
         hibernationExempt = f["hibernationExempt"] as? Bool
@@ -254,7 +259,16 @@ extension DeviceData {
         if status.lastError == "NOT_APPROVED" { return status.lastSuccessfulUpload == nil ? .awaitingFirstSync : .stale(status.heartbeat) }
         if let e = status.lastError { return .problem(e) }
         guard let hb = status.heartbeat, Date().timeIntervalSince(hb) < DeviceHealth.staleAfter else { return .stale(status.heartbeat) }
-        if let newest = status.stepsNewestAt, Date().timeIntervalSince(newest) > DeviceHealth.watchStaleAfter { return .watchStale(newest) }
+        if let w = status.watchNewestAt {
+            // Watch-specific: quiet for 5 h in their daytime (10–21 h), or 14 h at any time.
+            let age = Date().timeIntervalSince(w)
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = steps.last.flatMap { TimeZone(identifier: $0.zone) } ?? .current
+            let hour = cal.component(.hour, from: Date())
+            if age > 14 * 3600 || ((10..<21).contains(hour) && age > 5 * 3600) { return .watchStale(w) }
+        } else if let newest = status.stepsNewestAt, Date().timeIntervalSince(newest) > DeviceHealth.watchStaleAfter {
+            return .watchStale(newest)
+        }
         return .ok
     }
 }
