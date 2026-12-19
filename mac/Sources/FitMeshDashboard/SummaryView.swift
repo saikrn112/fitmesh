@@ -22,9 +22,23 @@ struct SummaryView: View {
         withAnimation(.snappy) { current = target }
     }
 
+    @AppStorage("summaryPeriod") private var periodRaw = TrendPeriod.day.rawValue
+
     var body: some View {
+        let period = TrendPeriod(rawValue: periodRaw) ?? .day
+        VStack(spacing: 0) {
+            Picker("Period", selection: $periodRaw) {
+                ForEach(TrendPeriod.allCases) { Text($0.rawValue).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 360)
+            .padding(.top, 14)
+            if period == .day { dayBody } else { TrendsView(period: period) }
+        }
+    }
+
+    private var dayBody: some View {
         let devices = store.visibleDevices
-        ScrollView(.vertical) {
+        return ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 ScrollView(.horizontal) {
