@@ -334,9 +334,10 @@ class MainActivity : ComponentActivity() {
         val list = findViewById<LinearLayout>(R.id.checklistItems)
         list.removeAllViews()
         val timeFmt = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
-        for ((medicine, group) in slots.groupBy { it.item.isMedicine }.toSortedMap(compareBy { if (it) 0 else 1 })) {
+        for ((order, group) in slots.groupBy { it.item.order }.toSortedMap()) {
+            val medicine = order == 0
             list.addView(TextView(this, null, 0, R.style.Label).apply {
-                setText(if (medicine) R.string.medicines else R.string.exercises)
+                setText(when (order) { 0 -> R.string.medicines; 1 -> R.string.exercises; else -> R.string.routines })
                 layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = (14 * resources.displayMetrics.density).toInt() }
             })
             for (slot in group) {

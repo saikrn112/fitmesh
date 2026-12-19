@@ -207,7 +207,29 @@ internal object Sync {
                 timeRangeFilter = TimeRangeFilter.after(today.minusDays(DAYS).atStartOfDay(zone).toInstant()),
                 ascendingOrder = false, pageSize = 1)).records.firstOrNull()?.endTime
         } else null
-        Watchdog.checkWatch(ctx, stepsNewest)
+        // Which device wrote recent steps: the watch going quiet while the phone still counts steps
+        // means it's not worn (or dead); the phone's own step counter would otherwise hide that.
+        val recentSteps = if (doSteps) hc {
+            client.readRecords(ReadRecordsRequest(StepsRecord::class,
+                timeRangeFilter = TimeRangeFilter.after(java.time.Instant.now().minus(java.time.Duration.ofHours(36))),
+                ascendingOrder = false, pageSize = 1000)).records
+        } else emptyList()
+        fun kind(r: StepsRecord) = when (r.metadata.device?.type) {
+            androidx.health.connect.client.records.metadata.Device.TYPE_WATCH,
+            androidx.health.connect.client.records.metadata.Device.TYPE_RING,
+            androidx.health.connect.client.records.metadata.Device.TYPE_FITNESS_BAND -> "watch"
+            androidx.health.connect.client.records.metadata.Device.TYPE_PHONE -> "phone"
+            null -> "none"
+            else -> "other"
+        }
+        val stepDevices = recentSteps.map(::kind).toSortedSet().joinToString(",")
+        val watchSeen = recentSteps.firstOrNull { kind(it) == "watch" }?.endTime
+        if (watchSeen != null) consent(ctx).edit().putLong("lastWatchMillis", watchSeen.toEpochMilli()).apply()
+        val lastWatch = consent(ctx).getLong("lastWatchMillis", 0L).takeIf { it > 0 }?.let { java.time.Instant.ofEpochMilli(it) }
+        val phoneNewest = recentSteps.firstOrNull { kind(it) == "phone" }?.endTime
+        Watchdog.checkWatch(ctx, if (lastWatch != null) lastWatch else if (stepDevices == "none") stepsNewest else null,
+            phoneNewest, tagged = lastWatch != null)
+        Log.i(TAG, "step devices=$stepDevices") // device kinds only, no values
         if (doSteps) for (offset in 0 until DAYS) {
             val date = today.minusDays(offset)
             val range = TimeRangeFilter.between(date.atStartOfDay(zone).toInstant(), date.plusDays(1).atStartOfDay(zone).toInstant())
@@ -249,6 +271,8 @@ internal object Sync {
             "sleepDocs" to sleep.size,
         )
         stepsNewest?.let { done["stepsNewestAt"] = Timestamp(java.util.Date.from(it)) }
+        lastWatch?.let { done["watchNewestAt"] = Timestamp(java.util.Date.from(it)) }
+        if (doSteps) done["stepDevices"] = stepDevices.take(32)
         sleep.maxOfOrNull { it.endTime }?.let { done["sleepNewestAt"] = Timestamp(java.util.Date.from(it)) }
         if (missing) {
             done["lastError"] = "PERMISSION_MISSING"; done["lastErrorAt"] = FieldValue.serverTimestamp()

@@ -20,6 +20,7 @@
     <string name="today">Today</string>
     <string name="medicines">Medicines</string>
     <string name="exercises">Exercises</string>
+    <string name="routines">Reminders</string>
     <string name="phone_id">Phone ID</string>
     <string name="last_sync">Last successful sync</string>
     <string name="never">Not yet</string>

@@ -32,6 +32,9 @@ import java.time.format.DateTimeFormatter
 /** One item the organizer set up: a medicine (at one or more times) or an exercise (daily). */
 internal data class PlanItem(val id: String, val kind: String, val name: String, val detail: String, val times: List<String>) {
     val isMedicine get() = kind == "medicine"
+    val isRoutine get() = kind == "routine"
+    /** Display order: medicines, exercises, routines (e.g. "Charge watch"). */
+    val order get() = when (kind) { "medicine" -> 0; "exercise" -> 1; else -> 2 }
 }
 
 /** One tickable thing today: an item at one of its times (or the whole day, for an untimed exercise). */
@@ -72,7 +75,7 @@ internal object Checklist {
 
     fun slots(ctx: Context): List<Slot> = plan(ctx)
         .flatMap { item -> if (item.times.isEmpty()) listOf(Slot(item, null)) else item.times.map { Slot(item, it) } }
-        .sortedWith(compareBy<Slot>({ it.time ?: "99:99" }, { if (it.item.isMedicine) 0 else 1 }, { it.item.name }))
+        .sortedWith(compareBy<Slot>({ it.time ?: "99:99" }, { it.item.order }, { it.item.name }))
 
     /** key → ISO time it was ticked, for that day. */
     fun done(ctx: Context, date: String): Map<String, String> = try {
@@ -185,7 +188,7 @@ internal object Checklist {
         val med = slot.item.isMedicine
         val n = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle((if (med) "Time for your medicine" else "Time for your exercise") + if (nag) " (reminder)" else "")
+            .setContentTitle(when { med -> "Time for your medicine"; slot.item.isRoutine -> "Reminder"; else -> "Time for your exercise" } + if (nag) " (again)" else "")
             .setContentText(slot.title)
             .setStyle(Notification.BigTextStyle().bigText(slot.title))
             .setContentIntent(open)

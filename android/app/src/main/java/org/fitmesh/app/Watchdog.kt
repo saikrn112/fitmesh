@@ -95,31 +95,44 @@ internal object Watchdog {
         }
     }
 
-    private const val WATCH_STALE_MS = 6 * 3600 * 1000L
+    private const val NOT_WORN_MS = 2 * 3600 * 1000L      // phone walking, watch silent this long
+    private const val WATCH_STALE_MS = 5 * 3600 * 1000L   // nothing from the watch this long
+    private const val WATCH_NOTICE_EVERY_MS = 3 * 3600 * 1000L
 
     /**
-     * Uploads work but the newest step record is old: the watch isn't syncing to the phone (flat
-     * battery, out of range, watch app stopped). Daytime only, at most every 6 h.
+     * Daytime (10:00–21:00) watch checks, at most every 3 h:
+     *  - not worn: the phone counted steps in the last hour but the watch hasn't for 2 h;
+     *  - flat/left behind: nothing from the watch for 5 h.
+     * [watchNewest] is the newest watch-written step (or, if the source doesn't say which device
+     * wrote it, the newest step of any kind); null if no watch has ever been seen.
      */
-    fun checkWatch(ctx: Context, newestSteps: java.time.Instant?) {
-        if (newestSteps == null) return
-        val age = System.currentTimeMillis() - newestSteps.toEpochMilli()
+    fun checkWatch(ctx: Context, watchNewest: java.time.Instant?, phoneNewest: java.time.Instant?, tagged: Boolean) {
+        if (watchNewest == null) return
+        val now = System.currentTimeMillis()
         val hour = java.time.LocalTime.now().hour
-        if (age < WATCH_STALE_MS || hour < 9 || hour >= 21) return
+        if (hour < 10 || hour >= 21) return
+        val watchAge = now - watchNewest.toEpochMilli()
+        val phoneRecent = phoneNewest != null && now - phoneNewest.toEpochMilli() < 3600_000L
+        val notWorn = tagged && phoneRecent && watchAge > NOT_WORN_MS
+        val stale = watchAge > WATCH_STALE_MS
+        if (!notWorn && !stale) return
         val prefs = consent(ctx)
-        if (System.currentTimeMillis() - prefs.getLong("lastWatchNotice", 0) < WATCH_STALE_MS) return
-        prefs.edit().putLong("lastWatchNotice", System.currentTimeMillis()).apply()
+        if (now - prefs.getLong("lastWatchNotice", 0) < WATCH_NOTICE_EVERY_MS) return
+        prefs.edit().putLong("lastWatchNotice", now).apply()
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Needs attention", NotificationManager.IMPORTANCE_HIGH))
         val since = java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
-            .format(newestSteps.atZone(java.time.ZoneId.systemDefault()))
+            .format(watchNewest.atZone(java.time.ZoneId.systemDefault()))
+        val (title, body) = if (notWorn)
+            "Are you wearing your watch?" to "Your phone is counting your steps, but the watch hasn't since $since. Please put it on (charge it first if it's low)."
+        else
+            "Your watch hasn't synced since $since" to "Please check it's charged and on your wrist, and keep it near this phone."
         val n = android.app.Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_warning)
-            .setContentTitle("Your watch hasn't synced since $since")
-            .setContentText("Charge the watch, wear it, and keep it near this phone.")
-            .setStyle(android.app.Notification.BigTextStyle().bigText("Charge the watch, wear it, and keep it near this phone. Opening the watch app on the phone also helps."))
+            .setContentTitle(title).setContentText(body)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(body))
             .setAutoCancel(true).build()
-        try { nm.notify(13, n); Log.i(TAG, "watch stale notice shown ageMin=${age / 60000}") } catch (e: SecurityException) { }
+        try { nm.notify(13, n); Log.i(TAG, "watch notice shown kind=${if (notWorn) "NOT_WORN" else "STALE"} ageMin=${watchAge / 60000}") } catch (e: SecurityException) { }
     }
 
     private fun notifyNeedsTap(ctx: Context) {
