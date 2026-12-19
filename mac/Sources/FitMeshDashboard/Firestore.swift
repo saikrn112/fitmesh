@@ -55,7 +55,26 @@ struct FirestoreClient {
     }
 
     /// Approve a phone: create devices/{uid} = {enabled: true, metrics, label}. Fails if it already exists.
-    func approveDevice(uid: String, label: String, metrics: [String] = ["steps", "sleep"]) async throws {
+    /// Replace devices/{uid}.metrics (admin only), e.g. to turn on the optional 'heart' metric.
+    func setMetrics(uid: String, metrics: [String]) async throws {
+        try await patch("devices/\(uid)?updateMask.fieldPaths=metrics",
+                        ["metrics": ["arrayValue": ["values": metrics.map { ["stringValue": $0] }]]])
+    }
+
+    private func patch(_ pathAndQuery: String, _ fields: Fields) async throws {
+        guard let url = URL(string: "\(base)/\(pathAndQuery)") else { throw FirestoreError.badResponse }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "PATCH"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["fields": fields])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 403 || code == 401 { throw FirestoreError.denied }
+        guard code == 200 else { throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self)) }
+    }
+
+    func approveDevice(uid: String, label: String, metrics: [String] = ["steps", "sleep", "heart"]) async throws {
         guard let url = URL(string: "\(base)/devices?documentId=\(uid)") else { throw FirestoreError.badResponse }
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = "POST"

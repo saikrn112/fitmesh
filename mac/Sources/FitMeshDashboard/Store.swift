@@ -16,6 +16,11 @@ final class Store {
     var plans: [String: [PlanItem]] = [:]
     var checks: [String: [String: [String: Date]]] = [:]
     private var checksCursor: [String: Date] = [:]
+    /// Heart rate per device: 5-minute averages, sorted by time.
+    var heart: [String: [HeartPoint]] = [:]
+    private var heartDays: [String: [String: [HeartPoint]]] = [:]
+    private var heartCursor: [String: Date] = [:]
+    private var heartLoadedUpload: [String: Date] = [:]
     var visibleDevices: [DeviceData] { devices.filter { !hidden.contains($0.id) } }
     var hiddenDevices: [DeviceData] { devices.filter { hidden.contains($0.id) } }
     var pending: [String] = []
@@ -94,6 +99,45 @@ final class Store {
             checks[uid] = byDay
         } catch {
             // Checklist is secondary; never block the dashboard on it.
+        }
+    }
+
+    /// Heart rate: turns the optional metric on for approved phones once, then loads day docs
+    /// (first load: recent window; afterwards only docs changed since, after a new upload).
+    private func loadHeart(client: FirestoreClient, device d: DeviceData, full: Bool) async {
+        let parent = "devices/\(d.id)"
+        do {
+            if d.enabled, !d.metrics.contains("heart") {
+                try await client.setMetrics(uid: d.id, metrics: d.metrics + ["heart"])
+            }
+            if full { heartCursor[d.id] = nil; heartLoadedUpload[d.id] = nil }
+            if let up = d.status.lastSuccessfulUpload, let seen = heartLoadedUpload[d.id], up <= seen { return }
+            let docs: [FirestoreDoc]
+            if let since = heartCursor[d.id] {
+                docs = try await client.query(parent: parent, collection: "heart", field: "fetchedAt", op: "GREATER_THAN",
+                                              value: ["timestampValue": Self.isoFrac.string(from: since)])
+            } else {
+                let cutoff = Calendar.current.date(byAdding: .day, value: -Self.initialDays, to: Date())!
+                docs = try await client.query(parent: parent, collection: "heart", field: "date", op: "GREATER_THAN_OR_EQUAL",
+                                              value: ["stringValue": ISO.day.string(from: cutoff)])
+                heartCursor[d.id] = Date(timeIntervalSince1970: 0)
+            }
+            heartLoadedUpload[d.id] = d.status.lastSuccessfulUpload
+            guard !docs.isEmpty else { return }
+            var days = heartDays[d.id] ?? [:]
+            for doc in docs {
+                guard let date = doc.fields["date"] as? String, let start = ISO.date(doc.fields["start"]) else { continue }
+                let step = Double(doc.fields["step"] as? Int ?? 5) * 60
+                let bpm = (doc.fields["bpm"] as? [Any] ?? []).map { $0 as? Int ?? 0 }
+                days[date] = bpm.enumerated().compactMap { i, v in
+                    v > 0 ? HeartPoint(time: start.addingTimeInterval(Double(i) * step + step / 2), bpm: v) : nil
+                }
+                if let f = ISO.date(doc.fields["fetchedAt"]), f > (heartCursor[d.id] ?? .distantPast) { heartCursor[d.id] = f }
+            }
+            heartDays[d.id] = days
+            heart[d.id] = days.values.flatMap { $0 }.sorted { $0.time < $1.time }
+        } catch {
+            // Optional data; never block the dashboard on it.
         }
     }
 
@@ -310,7 +354,10 @@ final class Store {
                     steps: (stepCache[uid] ?? [:]).values.sorted { $0.date < $1.date },
                     nights: (sleepCache[uid] ?? [:]).values.sorted { $0.end > $1.end }))
             }
-            for d in loaded { await loadChecklist(client: client, uid: d.id, full: full) }
+            for d in loaded {
+                await loadChecklist(client: client, uid: d.id, full: full)
+                await loadHeart(client: client, device: d, full: full)
+            }
             notifyMissedMedicines(loaded.filter { !hidden.contains($0.id) })
             let approved = Set(loaded.map(\.id))
             pending = try await client.list("enrollments").map(\.id).filter { !approved.contains($0) }

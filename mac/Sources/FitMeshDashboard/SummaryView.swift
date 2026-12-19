@@ -107,6 +107,7 @@ private struct DayPage: View {
 }
 
 private struct PersonDayCard: View {
+    @Environment(Store.self) private var store
     let device: DeviceData
     let day: Date
     let sleep: SleepDay?
@@ -138,7 +139,8 @@ private struct PersonDayCard: View {
             ChecklistDaySection(device: device, day: day)
             Divider()
             if let sleep, !sleep.timeline.isEmpty, let axis {
-                SleepDaySummary(day: sleep, axis: axis)
+                SleepDaySummary(day: sleep, axis: axis,
+                                heart: (store.heart[device.id] ?? []).filter { $0.time >= axis.0 && $0.time <= axis.1 })
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     SectionLabel("Time asleep")
@@ -210,7 +212,9 @@ private struct StepsDay: View {
 private struct SleepDaySummary: View {
     let day: SleepDay
     let axis: (Date, Date)
+    let heart: [HeartPoint]
     @State private var hovered: TimedStage?
+    @State private var hoverBPM: HeartPoint?
 
     private static let order: [Stage] = [.awake, .rem, .light, .deep, .other]
 
@@ -239,13 +243,17 @@ private struct SleepDaySummary: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Hypnogram(segments: t, range: axis, hovered: $hovered)
+            Hypnogram(segments: t, range: axis, heart: heart, hovered: $hovered, hoverBPM: $hoverBPM)
                 .frame(height: 150)
             Group {
                 if let h = hovered {
-                    Text("\(h.stage.label)\(h.stage.isNonREM ? " (non-REM)" : "") · \(h.start.formatted(date: .omitted, time: .shortened)) → \(h.end.formatted(date: .omitted, time: .shortened)) · \(formatHM(h.minutes))")
+                    Text("\(h.stage.label)\(h.stage.isNonREM ? " (non-REM)" : "") · \(h.start.formatted(date: .omitted, time: .shortened)) → \(h.end.formatted(date: .omitted, time: .shortened)) · \(formatHM(h.minutes))"
+                         + (hoverBPM.map { " · ♥ \($0.bpm) bpm" } ?? ""))
+                } else if let b = hoverBPM {
+                    Text("\(b.time.formatted(date: .omitted, time: .shortened)) · ♥ \(b.bpm) bpm · no sleep recorded here")
                 } else {
-                    Text("Hover the chart for details.").foregroundStyle(.secondary)
+                    Text(heart.isEmpty ? "Hover the chart for details." : "Hover the chart for details. The line is heart rate; a break means the watch recorded none.")
+                        .foregroundStyle(.secondary)
                 }
             }
             .font(.caption).frame(height: 14)
@@ -274,12 +282,21 @@ private struct Hypnogram: View {
     let segments: [TimedStage]
     /// Shared across the people on one day so their charts line up.
     let range: (Date, Date)
+    let heart: [HeartPoint]
     @Binding var hovered: TimedStage?
+    @Binding var hoverBPM: HeartPoint?
 
     private static let lanes: [Stage] = [.awake, .rem, .light, .deep]
     private static func lane(_ s: Stage) -> Int { s == .other ? 2 : lanes.firstIndex(of: s)! }
     private static let labelWidth: CGFloat = 46
     private static let axisHeight: CGFloat = 16
+
+    /// bpm axis: rounded to 10s around the readings, at least 30 bpm tall.
+    static func bpmScale(_ h: [HeartPoint]) -> (Int, Int) {
+        let lo = ((h.map(\.bpm).min() ?? 50) - 5) / 10 * 10
+        let hi = max(lo + 30, ((h.map(\.bpm).max() ?? 90) + 14) / 10 * 10)
+        return (lo, hi)
+    }
 
     /// Whole hours around all the given sleep, at least 4 h; nil if there is none.
     static func axis(for segments: [TimedStage]) -> (Date, Date)? {
@@ -344,6 +361,20 @@ private struct Hypnogram: View {
                             let r = Path(roundedRect: CGRect(x: x0, y: y, width: bw, height: barH), cornerRadius: min(4, bw / 2))
                             ctx.fill(r, with: .color(s.stage.color)) // always opaque: no ghosting
                         }
+                        // Heart rate over the stages, on its own scale (labels on the right); breaks where the watch
+                        // recorded nothing for over 10 minutes.
+                        if heart.count > 1 {
+                            let (lo, hi) = Self.bpmScale(heart)
+                            let y = { (b: Int) in plotH * CGFloat(1 - Double(b - lo) / Double(hi - lo)) }
+                            var path = Path()
+                            var prev: HeartPoint?
+                            for p in heart {
+                                let pt = CGPoint(x: x(p.time), y: y(p.bpm))
+                                if let q = prev, p.time.timeIntervalSince(q.time) <= 600 { path.addLine(to: pt) } else { path.move(to: pt) }
+                                prev = p
+                            }
+                            ctx.stroke(path, with: .color(.primary.opacity(0.7)), style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
+                        }
                         // Hovered block: outlined, nothing else changes.
                         if let h = hovered {
                             let x0 = x(h.start), bw = max(1.5, x(h.end) - x0)
@@ -361,16 +392,30 @@ private struct Hypnogram: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .overlay(alignment: .topTrailing) {
+                    if heart.count > 1 {
+                        let (lo, hi) = Self.bpmScale(heart)
+                        VStack(alignment: .trailing) {
+                            Text("♥ \(hi)"); Spacer(); Text("\(lo)")
+                        }
+                        .font(.system(size: 9)).foregroundStyle(.secondary).monospacedDigit()
+                        .frame(height: plotH).padding(.trailing, 2)
+                        .allowsHitTesting(false)
+                    }
+                }
                 .onContinuousHover { phase in
                     switch phase {
                     case .active(let p):
                         let time = a.addingTimeInterval(Double(p.x / w) * span)
+                        hoverBPM = heart.min { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) }
+                            .flatMap { abs($0.time.timeIntervalSince(time)) <= 300 ? $0 : nil }
                         let lane = Int(p.y / laneH)
                         // Prefer the block under the pointer's lane; otherwise whatever covers that time.
                         let atTime = segments.filter { $0.start <= time && $0.end >= time }
                         hovered = atTime.first { Self.lane($0.stage) == lane } ?? atTime.first
                     case .ended:
                         hovered = nil
+                        hoverBPM = nil
                     }
                 }
             }

@@ -171,6 +171,12 @@ struct Night: Identifiable {
     }
 }
 
+/// One 5-minute average heart rate reading.
+struct HeartPoint {
+    let time: Date
+    let bpm: Int
+}
+
 struct DeviceData: Identifiable, Hashable {
     let id: String
     let label: String
