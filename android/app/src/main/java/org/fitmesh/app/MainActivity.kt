@@ -49,6 +49,7 @@ private val FRIENDLY = mapOf(
     "BG_PERMISSION_MISSING" to "Background access is off, so syncing only happens while the app is open.",
     "FIRESTORE_DENIED" to "Your organizer's project refused the upload. Tell your organizer.",
     "READ_FAILED" to "Couldn't read from Health Connect. Try again later.",
+    "HC_RATE_LIMITED" to "Health Connect asked FitMesh to slow down. It will try again automatically.",
     "NETWORK_TIMEOUT" to "No internet connection. It will try again automatically.",
     "NETWORK_UNAVAILABLE" to "No internet connection. It will try again automatically.",
     "UPLOAD_FAILED" to "Upload didn't finish. It will try again automatically.",

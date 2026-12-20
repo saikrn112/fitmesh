@@ -68,7 +68,7 @@ internal fun stageName(type: Int) = when (type) {
 }
 
 /** Short, safe error codes. Never contain health values, stack traces or personal data. */
-internal class SyncError(val code: String) : Exception(code)
+internal class SyncError(val code: String, val detail: String? = null) : Exception(code)
 
 /** Codes worth a WorkManager retry; everything else waits for the next periodic run. */
 internal val RETRYABLE = setOf("NETWORK_TIMEOUT", "NETWORK_UNAVAILABLE", "UPLOAD_FAILED")
@@ -100,11 +100,12 @@ internal object Sync {
     private suspend fun runJournaled(ctx: Context, prefs: android.content.SharedPreferences, device: DocumentReference,
                                      status: DocumentReference, manual: Boolean, trigger: String): String? {
         var uploaded = false
+        var detail: String? = null
         val code = try {
             withTimeout(RUN_TIMEOUT_MS) { syncOnce(ctx, device, status, manual, trigger) }.also { uploaded = true }
         } catch (e: TimeoutCancellationException) { "NETWORK_TIMEOUT" }
         catch (e: CancellationException) { throw e }
-        catch (e: SyncError) { e.code }
+        catch (e: SyncError) { detail = e.detail; e.code }
         catch (e: FirebaseFirestoreException) {
             when (e.code) {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED -> "FIRESTORE_DENIED"
@@ -119,18 +120,19 @@ internal object Sync {
         } else {
             Log.w(TAG, "sync error trigger=$trigger code=$code")
             prefs.edit().putString("lastError", code).apply()
-            if (!uploaded) recordError(status, code, trigger) // a partial upload already recorded its warning
+            if (!uploaded) recordError(status, code, trigger, detail) // a partial upload already recorded its warning
         }
         return code
     }
 
-    private suspend fun recordError(status: DocumentReference, code: String, trigger: String) {
+    private suspend fun recordError(status: DocumentReference, code: String, trigger: String, detail: String? = null) {
         try {
             withTimeout(STATUS_TIMEOUT_MS) {
                 status.set(mapOf(
                     "heartbeat" to FieldValue.serverTimestamp(),
                     "lastError" to code,
                     "lastErrorAt" to FieldValue.serverTimestamp(),
+                    "lastErrorDetail" to (detail ?: FieldValue.delete()),
                     "lastRunResult" to code,
                     "trigger" to trigger,
                 ), SetOptions.merge()).await()
@@ -147,7 +149,13 @@ internal object Sync {
     private suspend fun <T> hc(block: suspend () -> T): T = try { block() }
         catch (e: CancellationException) { throw e }
         catch (e: SecurityException) { throw SyncError("PERMISSION_MISSING") }
-        catch (e: Exception) { Log.w(TAG, "HC read failed type=${e.javaClass.simpleName}"); throw SyncError("READ_FAILED") }
+        catch (e: Exception) {
+            // Exception class only (plus a rate-limit marker): enough to diagnose remotely, never data.
+            val limited = (e.message ?: "").let { it.contains("quota", true) || it.contains("rate limit", true) }
+            val detail = e.javaClass.simpleName.take(48) + if (limited) ":rate" else ""
+            Log.w(TAG, "HC read failed type=$detail")
+            throw SyncError(if (limited) "HC_RATE_LIMITED" else "READ_FAILED", detail)
+        }
 
     /** Returns null on full success, or a warning code if only some allowed metrics could be read. */
     private suspend fun syncOnce(ctx: Context, device: DocumentReference, status: DocumentReference, manual: Boolean, trigger: String): String? {
@@ -288,7 +296,7 @@ internal object Sync {
         if (missing) {
             done["lastError"] = "PERMISSION_MISSING"; done["lastErrorAt"] = FieldValue.serverTimestamp()
         } else {
-            done["lastError"] = FieldValue.delete(); done["lastErrorAt"] = FieldValue.delete()
+            done["lastError"] = FieldValue.delete(); done["lastErrorAt"] = FieldValue.delete(); done["lastErrorDetail"] = FieldValue.delete()
         }
         status.set(done, SetOptions.merge()).await()
         // Counts only; never log health values.
