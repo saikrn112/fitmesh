@@ -343,7 +343,7 @@ struct StatusTiles: View {
                 } else {
                     StatusLabel(ok: true, okText: "None", badText: "", badIcon: "", badColor: .clear)
                 }
-            } detail: { Text(s.lastError != nil ? absolute(s.lastErrorAt) : " ") }
+            } detail: { Text(s.lastError != nil ? absolute(s.lastErrorAt) + (s.lastErrorDetail.map { " · \($0)" } ?? "") : " ") }
             Tile(title: "Data freshness") {
                 VStack(alignment: .leading, spacing: 2) {
                     freshness("Steps", s.stepsNewestAt, staleAfter: DeviceHealth.watchStaleAfter)

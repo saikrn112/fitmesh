@@ -23,6 +23,8 @@ struct DeviceStatus {
     var lastSuccessfulUpload: Date?
     var lastError: String?
     var lastErrorAt: Date?
+    /// Exception class behind READ_FAILED (phones ≥ 0.2.79), e.g. "RemoteException".
+    var lastErrorDetail: String?
     var trigger: String?
     var version: String?
     var hcStatus: String?
@@ -46,6 +48,7 @@ struct DeviceStatus {
         lastSuccessfulUpload = ISO.date(f["lastSuccessfulUpload"])
         lastError = f["lastError"] as? String
         lastErrorAt = ISO.date(f["lastErrorAt"])
+        lastErrorDetail = f["lastErrorDetail"] as? String
         trigger = f["trigger"] as? String
         version = f["version"] as? String
         hcStatus = f["hcStatus"] as? String
@@ -213,6 +216,7 @@ enum DeviceHealth {
             "HC_UNAVAILABLE": "Health Connect unavailable",
             "FIRESTORE_DENIED": "Upload refused (rules)",
             "READ_FAILED": "Couldn't read Health Connect",
+            "HC_RATE_LIMITED": "Health Connect rate-limited reads",
             "QUOTA_EXCEEDED": "Firebase daily limit reached",
             "NETWORK_TIMEOUT": "No internet", "NETWORK_UNAVAILABLE": "No internet",
             "UPLOAD_FAILED": "Upload didn't finish",
