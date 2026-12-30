@@ -6,6 +6,7 @@ struct ContentView: View {
     @Environment(Store.self) private var store
     @State private var selection: String? = ContentView.summaryTag
     static let summaryTag = "summary"
+    static let bloodworkTag = "bloodwork"
     @State private var approving: String?
     @State private var addingPhone = false
 
@@ -13,6 +14,7 @@ struct ContentView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 Label("Summary", systemImage: "square.grid.2x2").tag(Self.summaryTag)
+                Label("Bloodwork", systemImage: "drop").tag(Self.bloodworkTag)
                 Section("Devices") {
                     ForEach(store.visibleDevices) { d in
                         HStack(spacing: 8) {
@@ -101,7 +103,7 @@ struct ContentView: View {
             if (store.pulledAt.map { Date().timeIntervalSince($0) > 60 } ?? true) { Task { await store.refresh() } }
         }
         .onChange(of: store.visibleDevices.map(\.id)) { _, ids in
-            if selection != Self.summaryTag, selection == nil || !ids.contains(selection!) { selection = Self.summaryTag }
+            if selection != Self.summaryTag, selection != Self.bloodworkTag, selection == nil || !ids.contains(selection!) { selection = Self.summaryTag }
         }
         .task {
             // Auto-refresh every 2 minutes while the window is open (incremental, a few reads each).
@@ -117,6 +119,8 @@ struct ContentView: View {
             ContentUnavailableView("Couldn't load data", systemImage: "exclamationmark.triangle", description: Text(error))
         } else if selection == Self.summaryTag, !store.visibleDevices.isEmpty {
             SummaryView()
+        } else if selection == Self.bloodworkTag, !store.visibleDevices.isEmpty {
+            BloodworkView()
         } else if let device = store.visibleDevices.first(where: { $0.id == selection }) ?? store.visibleDevices.first {
             DeviceDetail(device: device).id(device.id)
         } else if store.loading {

@@ -14,6 +14,8 @@ With the participant's explicit consent, and only after the organizer approves t
 
 **Medicine and exercise checklist.** The organizer can set up a list of medicines and exercises (names, doses and times) that appears on the participant's phone with reminders. When the participant ticks an item, FitMesh records which item was ticked and when. This is based on what the participant taps; FitMesh doesn't verify it.
 
+**Bloodwork.** The organizer can add results from a participant's lab reports: the date, lab, tests, values and normal ranges. The organizer enters these in the Mac app; they don't come from the phone, and only the organizer's account can read them.
+
 To show whether syncing works, it also records basic app status: when the phone last checked in and uploaded, the app version, which Health Connect permissions are granted, and short error codes. It doesn't collect names, contacts, location, photos, or any other health data.
 
 Data is read for up to the past two years and then kept up to date in the background, because participants aren't expected to open the app.

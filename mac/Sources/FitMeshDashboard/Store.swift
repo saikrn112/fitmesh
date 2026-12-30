@@ -21,6 +21,10 @@ final class Store {
     private var heartDays: [String: [String: [HeartPoint]]] = [:]
     private var heartCursor: [String: Date] = [:]
     private var heartLoadedUpload: [String: Date] = [:]
+    /// Bloodwork per device (missing = not loaded yet). Written only from this app.
+    var labs: [String: LabHistory] = [:]
+    var labsDenied = false   // the published rules don't cover bloodwork yet
+    var labsError: String?
     var visibleDevices: [DeviceData] { devices.filter { !hidden.contains($0.id) } }
     var hiddenDevices: [DeviceData] { devices.filter { hidden.contains($0.id) } }
     var pending: [String] = []
@@ -157,6 +161,54 @@ final class Store {
         }
     }
 
+    /// Bloodwork changes only when it's saved here, so load it once and again on a full refresh.
+    private func loadLabs(client: FirestoreClient, uid: String, full: Bool) async {
+        guard full || labs[uid] == nil else { return }
+        do {
+            let docs = try await client.list("devices/\(uid)/labs")
+            labs[uid] = LabHistory(sex: docs.compactMap { $0.fields["sex"] as? String }.last ?? "",
+                                   reports: docs.compactMap(LabReport.init).sorted { $0.date < $1.date })
+            labsDenied = false
+            labsError = nil
+        } catch FirestoreError.denied {
+            labsDenied = true
+        } catch {
+            // Secondary data: the bloodwork page says so; the rest of the dashboard carries on.
+            if !Self.isCancellation(error) { labsError = error.localizedDescription }
+        }
+    }
+
+    /// Save an imported file, one document per report; a report with the same date is replaced.
+    func saveLabs(uid: String, file: LabImport) async -> String? {
+        guard let auth, let config else { return "Not configured" }
+        do {
+            guard let session = try await auth.currentSession() else { access = .needsSignIn; return "Please sign in again" }
+            let client = FirestoreClient(project: config.projectId, token: session.idToken)
+            for report in file.reports {
+                try await client.setDocument("devices/\(uid)/labs/\(report.date)",
+                                             typed: report.typed(sex: file.sex, updatedAt: Self.isoFrac.string(from: Date())))
+            }
+            await loadLabs(client: client, uid: uid, full: true)
+            return nil
+        } catch FirestoreError.denied {
+            return "Firestore refused this. Publish the updated firestore.rules, then try again."
+        } catch {
+            return "Not everything was saved. Try again. \(error.localizedDescription)"
+        }
+    }
+
+    func removeLab(uid: String, date: String) async -> String? {
+        guard let auth, let config else { return "Not configured" }
+        do {
+            guard let session = try await auth.currentSession() else { access = .needsSignIn; return "Please sign in again" }
+            try await FirestoreClient(project: config.projectId, token: session.idToken).deleteDocument("devices/\(uid)/labs/\(date)")
+            labs[uid]?.reports.removeAll { $0.date == date }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     /// Mac notification when a medicine isn't ticked 2 h after its time (phone-local time), once per dose.
     private func notifyMissedMedicines(_ devices: [DeviceData]) {
         let key = "notifiedMissed"
@@ -276,6 +328,7 @@ final class Store {
     func signOut() async {
         await auth?.signOut()
         account = nil
+        labs = [:]
         devices = []
         pending = []
         pulledAt = nil
@@ -363,6 +416,7 @@ final class Store {
             for d in loaded {
                 await loadChecklist(client: client, uid: d.id, full: full)
                 await loadHeart(client: client, device: d, full: full)
+                await loadLabs(client: client, uid: d.id, full: full)
             }
             notifyMissedMedicines(loaded.filter { !hidden.contains($0.id) })
             let approved = Set(loaded.map(\.id))

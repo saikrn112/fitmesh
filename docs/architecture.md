@@ -26,6 +26,7 @@ Same APK for all devices in this project. On first launch after consent, Firebas
 - /devices/{uid}/status/current: device-written heartbeat server timestamp, app version, permissions, read/upload timestamps, per-metric source freshness, applied config version, request acknowledgement and safe error code.
 - /devices/{uid}/steps/{dateKey}: deterministic daily aggregate with local date/zone, units, coverage, source provenance, observed/fetched timestamps.
 - /devices/{uid}/sleep/{recordKey}: deterministic source-scoped session ID, start/end UTC/offset, stages/unknown values, source and version timestamps.
+- /devices/{uid}/labs/{date}: bloodwork, one doc per collection date (lab, source file name, results with value, unit and the report's range). Admin read/write only; imported in the Mac app from a JSON file, never sent to phones.
 - Future: /devices/{uid}/plans and completion records, operator writes plans and participant reads own assignments only.
 
 Separate admin-controlled config from device-written status. Explicit default-deny rules for each path and operation; own UID plus approved/enabled and allowed-metric checks on every write. Admin only reads across devices; own config reads remain narrowly scoped. Validate field allowlists, types, ranges and payload size; no wildcard access. Keep raw records only if justified; no sensitive payload in logs. Firestore indexes and bounded queries; paginate. No giant mutable JSON document.

@@ -103,6 +103,12 @@ service cloud.firestore {
         allow delete: if isAdmin();
       }
 
+      // Bloodwork, one doc per collection date: organizer only. The phone can't read or write it.
+      match /labs/{date} {
+        allow read, delete: if isAdmin();
+        allow create, update: if isAdmin() && validLab(date, request.resource.data);
+      }
+
       match /sleep/{id} {
         allow read: if isAdmin();
         allow create, update: if isOwner(uid) && approvedFor(uid, 'sleep') && validSleep(id, request.resource.data);
@@ -151,6 +157,18 @@ service cloud.firestore {
         && d.step is int && d.step >= 1 && d.step <= 60
         && d.bpm is list && d.bpm.size() <= 1440
         && d.fetchedAt == request.time;
+    }
+
+    function validLab(date, d) {
+      return date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && d.keys().hasOnly(['date', 'lab', 'source', 'sex', 'results', 'updatedAt'])
+        && d.keys().hasAll(['date', 'lab', 'source', 'sex', 'results', 'updatedAt'])
+        && d.date == date
+        && d.lab is string && d.lab.size() <= 100
+        && d.source is string && d.source.size() <= 200
+        && d.sex in ['female', 'male']
+        && d.results is list && d.results.size() > 0 && d.results.size() <= 200
+        && d.updatedAt is timestamp;
     }
 
     function validSleep(id, d) {

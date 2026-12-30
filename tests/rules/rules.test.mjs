@@ -4,7 +4,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, getDocs, collection, serverTimestamp, deleteField } from 'firebase/firestore';
+import { doc, getDoc, setDoc, getDocs, collection, serverTimestamp, deleteField, deleteDoc } from 'firebase/firestore';
 
 const rules = readFileSync(fileURLToPath(new URL('../../firestore.rules', import.meta.url)), 'utf8');
 // Use whatever admin UID is currently configured in the rules (placeholder or real).
@@ -105,6 +105,24 @@ test('checklist: admin writes plan, owner reads it; owner writes own ticks only'
   await assertFails(setDoc(doc(db(PENDING), 'devices', PENDING, 'checks', '2026-01-01'), ticks('2026-01-01')));
   await assertFails(setDoc(doc(db(OTHER), 'devices', MOM, 'checks', '2026-01-01'), ticks('2026-01-01')));
   await assertFails(getDoc(doc(db(MOM), 'devices', MOM, 'checks', '2026-01-01')));
+});
+
+test('bloodwork: only the admin reads, writes and deletes it', async () => {
+  const lab = (date) => ({ date, lab: 'Synthetic Lab', source: 'synthetic.pdf', sex: 'female', updatedAt: new Date(),
+    results: [{ id: 'hb', name: 'Haemoglobin', group: 'Blood count', unit: 'g/dL', value: 13.5, low: 12, high: 15 }] });
+  const ref = (uid, date = '2026-01-01') => doc(db(uid), 'devices', MOM, 'labs', date);
+  await assertSucceeds(setDoc(ref(ADMIN), lab('2026-01-01')));
+  await assertSucceeds(getDocs(collection(db(ADMIN), 'devices', MOM, 'labs')));
+  for (const uid of [MOM, OTHER, null]) {
+    await assertFails(getDoc(ref(uid)));
+    await assertFails(setDoc(ref(uid), lab('2026-01-01')));
+    await assertFails(deleteDoc(ref(uid)));
+  }
+  await assertFails(setDoc(ref(ADMIN), lab('2026-01-02')));
+  await assertFails(setDoc(ref(ADMIN, 'latest'), lab('latest')));
+  await assertFails(setDoc(ref(ADMIN), { ...lab('2026-01-01'), extra: 1 }));
+  await assertFails(setDoc(ref(ADMIN), { ...lab('2026-01-01'), results: [] }));
+  await assertSucceeds(deleteDoc(ref(ADMIN)));
 });
 
 test('admin can read health data, status and approve devices', async () => {

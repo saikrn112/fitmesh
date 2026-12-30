@@ -92,7 +92,7 @@ struct FirestoreClient {
         guard code == 200 else { throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self)) }
     }
 
-    /// Overwrite one document with typed fields (rules decide who may). Used for checklist plans.
+    /// Overwrite one document with typed fields (rules decide who may). Used for checklist plans and bloodwork.
     func setDocument(_ path: String, typed fields: Fields) async throws {
         guard let url = URL(string: "\(base)/\(path)") else { throw FirestoreError.badResponse }
         var request = URLRequest(url: url, timeoutInterval: 30)
@@ -100,6 +100,17 @@ struct FirestoreClient {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["fields": fields])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 403 || code == 401 { throw FirestoreError.denied }
+        guard code == 200 else { throw FirestoreError.http(code, String(decoding: data.prefix(400), as: UTF8.self)) }
+    }
+
+    func deleteDocument(_ path: String) async throws {
+        guard let url = URL(string: "\(base)/\(path)") else { throw FirestoreError.badResponse }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await URLSession.shared.data(for: request)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 403 || code == 401 { throw FirestoreError.denied }
